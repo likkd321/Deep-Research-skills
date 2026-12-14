@@ -1,0 +1,146 @@
+{
+  "name": "确定性指令同步与双端互验路线",
+  "item_type": "架构路线",
+  "architecture_codes": "A2（确定性帧同步的回合制变体）、B2（确定性+云账本/云仲裁的升级形态）、D1（帧同步天然换主）、D5（完全去中心网状）",
+  "one_line_summary": "回合制+纯整数规则下实现确定性不难，$0、天然换主、影子任一端可托管；短板是两人局无法仲裁、信息全透明、防回档仍靠自觉。",
+  "core_mechanism": "【谁算】每个参与者本地持有完整战斗状态，并运行同一份纯函数规则 resolve(状态, 本回合全部指令, 随机数) → 新状态 + 事件列表；没有房主，规则本身就是裁判。\n【传什么】只传玩家指令（每回合每人约 10–100 字节）和状态哈希（32 字节 SHA-256），不传状态。\n【开局握手】① 用 Steam Auth Session Ticket 双向校验身份（Valve 文档写明 P2P 下每个客户端应验证其他每个客户端）；② 交换版本号与规则数据哈希，不一致直接拒绝开战；③ 交换参战角色快照（属性、装备），双方按同一套「合法性规则」（等级上限、成长曲线上限）校验后算出开局状态哈希；④ 随机种子由各方先提交 H(种子份额+盐)、再揭示，最终种子 = SHA256(各方份额拼接)，谁也无法单方面操控（参考 Wesnoth：每次同步动作开始时重新取种，且只在首次使用随机数时惰性取种）。\n【每回合流程：同步出招】① 承诺：各方发 H(指令字节+32 字节随机盐+对局ID+回合号)；② 收齐所有承诺后才揭示，发指令原文+盐；③ 各方校验哈希；④ 按固定顺序（座位号）把全部指令喂给 resolve；⑤ 算出新状态的规范化哈希，随下一回合的承诺一起发出，用于互验。轮流回合制不需要承诺-揭示，直接发指令即可，同样每步附哈希。\n【互验与仲裁】哈希一致才继续。不一致时：① 各方从「最后一致的回合快照+已承诺的指令日志」本地重算；因为指令已经过承诺、双方日志相同，诚实客户端重算的结果就是唯一真相，被改过内存的一方重算后会恢复一致，或继续不一致；② 重算后仍不一致：3 人及以上按多数哈希定真相，少数方被踢出，其座位转由影子托管；2 人局无法多数表决，只能判本局作废（不死人、不掉落，双方回到开战前或带伤撤离）。可选的「见证人」：区域房里不参战的其他在线玩家可订阅这场 1v1 的指令流并独立重算，为 1v1 提供第三票（推断，需要设计）。\n【谁存档】每个参与者都保存完整对局日志（开局快照、承诺、揭示、每回合哈希），它同时是回放文件和争议证据。结算时双方对最终哈希和死亡结论各签一份「战报/死亡回执」：死者那份进入死者本地存档并触发删档，击杀方保存对方签过的回执。没有中心账本时，删档只能由死者自己的客户端执行，也就是说永死执行靠自觉；回执的价值要等将来接入云仲裁/账本（B2/B1/C2）后才兑现。\n【天然换主】所有存活方都持有完整状态和日志，任何一方掉线，其余方不需要迁移，只是那个座位改由确定性影子 AI 出指令，影子 AI 本身也是规则的一部分，所以各方算出同样的影子指令，不需要谁来托管。",
+  "key_data_points": "1) 带宽（本人估算，未实测）：每回合每人 1 条承诺（约 48 字节）+1 条揭示（约 50–150 字节）+哈希附带；6 人全网状共 30 条有向链路，每回合总流量约 10 KB 以内，回合制下可忽略。\n2) 每回合额外时延（估算）：同步出招要等「收齐承诺 → 收齐揭示」两轮，约 2 个最慢链路的单程+处理时间。大陆经 SDR 香港 RTT 约 37ms（X4 开发者实测，2026），香港↔法兰克福 178ms、晚高峰 230–259ms（WonderNetwork 2026-12）；中↔欧对局每回合额外约 0.3–0.6 秒，在回合制容忍范围内。\n3) 1500 Archers on a 28.8（GDC 2001，Age of Empires）：28.8kbps 调制解调器上只传指令，模拟结果不一致即判「不同步」并停止游戏；作者承认不同步是贯穿项目到最后的顽固 Bug（Gamasutra 原文，一手）。\n4) Factorio FFF-47（2014）：调试模式下每 tick 对整张地图算 CRC，不一致立即抛出不同步异常并定位首个分叉 tick；FFF-415（2024）：一个 2017 年起就存在的建筑机器人任务分配线程 Bug 导致不同步，潜伏了 7 年（官方开发日志，一手）。\n5) CodeWeavers 2022-09-12 博客：Wine 的数学函数与 Windows ucrtbase 末位结果不同，Proton 玩家与 Windows 玩家混战时 Age of Empires、Mortal Kombat 11 掉线/不同步（Wine 开发者一手博客）。这说明 Steam Deck/Proton 下浮点三角函数不能用于规则计算。\n6) Godot 内置 Crypto 只有 RSA 的签名/验签（generate_rsa、sign、verify），没有 Ed25519/ECDSA；HashingContext 支持 SHA-256（Godot 官方文档 4.x）。\n7) Klotho（Godot 资产库，C#/.NET，Godot 4.4+）：用 32.32 定点数和固定种子随机数，对端只交换输入并用哈希校验（资产库页面，第三方）。\n8) X4 项目实测（开发者本人，2026-11/12）：100 次混沌换主测试第一轮抓出 10% 哈希分叉，修复后为 0。说明 AI 写的同步代码第一版就带分叉，哈希对账能有效抓出来（一手）。\n9) Steam Auth Session Ticket：每个 ticket 只能用一次，P2P 下要为每个对端单独申请（Steamworks 文档 + node-steam-user wiki）。\n10) 2 人局仲裁：没有可以多数表决的第三方，可行选项只有「作废」「重算日志后自判」「上云仲裁」三种（本人归纳）。",
+  "godot4_godotsteam_implementation": "【传输层】直接用 GodotSteam 的 SteamNetworkingMessages（sendMessageToUser / receiveMessagesOnChannel，可靠发送标志，按用途分 channel），自己实现网状广播；不建议用 SteamMultiplayerPeer：网状对等用不上它的「peer 1=服务器」模型，而且 v4.17–v4.23.2 还有 peer ID 1 冒充漏洞（oss-sec 2026-11-04）。本机双开测试可以用 ENet 实现同一个 Transport 接口，X4 项目的 transport.gd / steam_transport.gd / enet_transport.gd 抽象可直接复用。版本：Godot 4.7.2 + GodotSteam 4.24（Steamworks SDK 1.65），全体玩家必须是同一个构建，握手时比对构建哈希。\n【模块拆分】\n① RulesCore（RefCounted 纯数据类，不继承 Node、不用信号、不用 await）：棋盘用 Vector2i、数值全部用 int（GDScript 的 int 是 64 位），百分比写成千分比整数，禁止 float；\n② DetRng：自写 xorshift64* 或 PCG（约 20 行，全整数运算），种子由 SHA-256 派生；不要用全局 randi()/randf()（视觉特效也在用，会被不确定地推进）；\n③ Codec：用 StreamPeerBuffer 按固定字段顺序 put_32/put_64 做规范化序列化，再用 HashingContext(SHA-256) 算哈希；不要直接对 Dictionary 用 var_to_bytes 做哈希（插入顺序可能因消息到达顺序不同而不同），接收端绝不对对端数据用 bytes_to_var 解对象（反序列化可执行任意代码）；\n④ CommitReveal：承诺/揭示/盐，Crypto.generate_random_bytes(32) 生成盐；\n⑤ LockstepSession 表驱动状态机：等承诺 → 等揭示 → 结算 → 等哈希 → 下一回合 / 重算 / 作废，每个状态都带超时；\n⑥ ShadowAI：确定性的影子出招函数，属于 RulesCore；\n⑦ MatchLog：只追加的日志文件（user://matches/<id>.log），用于回放和争议；\n⑧ View：只消费 resolve 返回的事件列表并播放补间动画，可参考 Godot 论坛「Into the Breach 式战术」帖（2026-11）「规则返回事件、视图依次播放、在克隆棋盘上预览」的写法；\n⑨ 签名（可选）：Crypto.generate_rsa(2048) 生成本机密钥，对战报签名；身份绑定靠 Steam Auth Ticket，第三方没有服务器就无法验证「公钥属于哪个 SteamID」，所以签名在 $0 阶段主要是给将来的云仲裁预留接口。\n【寻路与 AI】用自写的整数 BFS/A*，不依赖 NavigationServer2D 或带 float 权重的 AStarGrid2D，否则还要额外验证跨平台一致性；AI 平局时用 DetRng 决胜，不要依赖遍历顺序。\n【现成插件参考】snopek 的 Godot Rollback Netcode（Godot 3，有 SyncDebugger 不同步排查思路）与 SG Physics 2D（定点物理）、netfox（Godot 4，偏实时回滚）、Klotho（C# 定点）。回合制不需要这些重型插件，自写一个轻量锁步层更简单。",
+  "known_limitations_pitfalls": "1) 浮点与跨平台：GDScript 的 float 是 64 位，但 Vector2 等是 32 位；sin/cos/pow 走 C 运行库，Proton/Wine 的实现与 Windows ucrtbase 末位不同，已经导致 AoE、MK11 跨平台不同步（CodeWeavers 2022）。规则层只要碰到 float，Steam Deck/Proton 玩家就可能分叉。对策：规则层零 float，CI 里加一条 grep 门禁（rules 目录禁止出现 float、randf、sin）。\n2) 随机数陷阱：全局 randi()/randomize() 被粒子、音效、UI 共用；RandomNumberGenerator 跨平台确定性没有官方保证（Godot 论坛 2026-03 帖只有社区意见）。对策：自写整数 RNG，规则层只认它。\n3) 遍历顺序：Dictionary 按插入顺序遍历，插入顺序如果取决于网络消息到达先后，就会分叉；get_children() 顺序、信号回调顺序、await 恢复顺序也一样。对策：结算前按座位号/单位 ID 排序。\n4) 承诺-揭示不能防「拒不揭示」：看到别人的承诺后拖着不揭示，或者揭示阶段故意断线。只能靠超时规则兜底：超时视为提交默认指令（防御/待机）并交给影子托管。\n5) 信息完全透明：锁步要求每个客户端持有完整状态，战争迷雾、对方手牌、隐藏陷阱可以被 Cheat Engine 读内存或 gdsdecomp 反编译后直接看到（RTS 开图挂是经典先例）。承诺-揭示只能藏住「本回合指令」，藏不住「棋盘状态」。对策：玩法设计成棋盘全公开（Into the Breach 式明牌），只有当回合指令保密。\n6) 2 人局无法仲裁：哈希不一致时分不清谁作弊、谁出 Bug。重算后仍不一致只能作废，于是快输的一方可以故意制造不同步（改一个字节）来逃避永死，这是该路线最大的规则漏洞。对策：作废局按「带伤撤离」处理并没收本局携带物，同时本地累计不同步次数（Steam Lobby 成员元数据公开显示「不同步率」），将来可升级为云端重算仲裁。\n7) 多数表决会被串谋：3–6 人房里同队或开小号的 2 人可以联手推翻 1 个诚实者。对策：只有当回合双方以外的见证人参与表决时才算数，或者干脆只在「无利害关系方」之间表决（推断）。\n8) 版本漂移：Steam 更新推送有先后，新旧版本混战必然分叉。对策：握手时比对构建哈希和规则数据哈希（Wesnoth 1.16.6 修复过「未启用的插件也导致不同步」，说明内容数据也必须纳入哈希）。\n9) 不同步排查成本高：AoE 和 Factorio 都说不同步是最顽固的 Bug。对策：开发期每回合都做全量哈希 + 自动把双方状态导出成 JSON 做 diff。\n10) AI 编码高频写错点（推断，结合 X4 经验）：在规则里用 float/randf；用 Dictionary 遍历结果直接驱动结算；在 _process 里推进规则；把动画 await 混进规则；用 var_to_bytes(Dictionary) 算哈希；收到揭示时没校验承诺；忘了把回合号和对局 ID 放进承诺（会被重放旧揭示）；超时计时用本地帧数而不是单调时钟；重连时只发状态不发日志。\n11) 相关未关闭问题：GodotSteam peer ID 1 冒充（oss-sec 2026-11-04，波及 SteamMultiplayerPeer，本路线不使用它所以不受影响）；Godot MultiplayerSpawner 整数溢出远程崩溃（Godot issue #121640，本路线不用 Spawner 同步，不受影响）。",
+  "fit_dim_A_room_combat": "纯 1v1：高（实现最简单，两人全网状；短板是无法多数仲裁，只能作废，或者等将来上云重算）。\n多人区域房（2–6 人）×局部 1v1：高（甜点）。每场 1v1 是一个独立的锁步子会话，房间层只用 Steam Lobby 管理在场与发现；最大加分项是房里不参战的玩家可以当「见证人」，订阅指令流独立重算，为 1v1 提供第三票，弥补 2 人局无法仲裁的短板；任一方强退时，影子由另一方和见证人共同确定性运行。\n多人同图混战（2–6 人）：中。确定性在 N 人下照样成立，所有存活者天然持有完整状态，换主问题直接消失；但每回合要等最慢的人承诺和揭示，6 人跨洲时一回合可能多出 0.5–1 秒等待；多数表决可能被串谋；第三方介入、趁乱逃离都要写成确定性的优先级规则（同一格冲突、同时攻击的结算顺序），规则复杂度上升；中途加入的人必须拿到快照并被多数哈希确认。",
+  "fit_dim_B_join_rules": "开局锁房：高，参与者从开局起就固定，承诺-揭示和多数哈希都最简单。\n动态进出（JIP）：中。新加入者要从现有成员处取得「最近一致快照+之后的指令日志」，自己重算并公布哈希，由多数确认后才能参战；从出口撤离只是一条确定性指令，不难。难点是加入发生在回合中途时，必须在回合边界才能生效（推断：规定只在回合边界接纳新成员）。",
+  "fit_dim_C_combat_mechanism": "回合制 RPG：高。轮流回合直接发指令即可，同步出招就加承诺-揭示；数值全部用整数（千分比）很自然；回合计时建议 30–60 秒，超时由影子出默认指令。\n小棋盘快节奏战棋：高。Vector2i 格子+整数伤害天生确定，Into the Breach 式「意图公开、结算顺序固定」最适合；同步走格要定死冲突规则（同一格谁先到、互换位置如何处理）。快节奏的短回合计时（10–20 秒）会放大跨洲两轮往返的时延，但仍可接受。",
+  "fit_dim_D_budget_longtail": "严守 $0：高。完全 P2P，走 Steam SDR 中继，不需要任何服务器；状态极小，不需要房主。代价是永死执行只能靠自觉、2 人局争议只能作废。\n轻云 ¥35–100/月：高（作为升级）。确定性带来一个很大的红利：云端不需要实时跑对局，只需要做三件事——收存对局日志和最终哈希（账本），出现争议时离线重算日志并裁决（重算一场回合制战斗只要几毫秒），登记阵亡。一台最便宜的香港/新加坡轻量服就能撑住，而且即使云端宕机，对局本身照常进行，只是暂时不落账。\n官方+私房+停服不变砖：高。对局逻辑不依赖任何服务器，好友私房就是同一套 P2P；停服后只是失去云账本和云仲裁，退化为「自觉永死+作废规则」，游戏照样能玩；还可以把仲裁器的代码开源，社区自行架设。",
+  "force_quit_shadow_handling": "【谁托管】不需要专门的托管者。影子 AI 是规则的一部分（shadow_orders(状态, 座位, 随机数)），所有存活方本地各自算出同样的影子指令，互验哈希照常进行；3 人以上时影子行为也受多数哈希约束。\n【影子如何行动】建议采用「中性影子」：执行玩家战前自选的断线姿态（防御/撤退倾向），不无敌、不瞬移逃离，也不站桩送死（与先例 item 结论一致）；有上限：例如最多托管 6–10 个回合或 3–5 分钟，到时仍未分胜负就按规则判定（如强退方带伤撤离并掉落部分携带物），避免无限拖延。\n【结算如何落账】对局结束时，存活方生成最终哈希和死亡回执（列出阵亡角色 ID、回合号、日志哈希），并用本机密钥签名；强退方此时不在线，无法签名。强退方的本地存档在进战时就写入了「战斗中」标记（对局 ID+开局哈希）；重启游戏后检测到该标记，必须先找回对局结局：① 向对局中其他玩家请求日志尾部（他们在线时）；② 拿不到就按默认规则处理（推断：判为影子托管到上限，按最坏结果「带伤撤离+掉落」，而不是直接判死，以照顾真实崩溃的玩家）。\n【在哪落账】$0 下落在每个参与者本地（各自存档+日志），永死由死者自己的客户端执行。2 人局里，留下的一方单独运行影子，没有人能校验它是否把影子「打死」得太轻松，这是该路线的漏洞边界：存活方改客户端可以虚构影子之死；有见证人或云仲裁时才能堵住。\n【漏洞边界】① 强退方改客户端，删除「战斗中」标记、恢复备份，就能逃避结算（P2P 通病）；② 2 人局存活方可以伪造影子死亡；③ 强退方拔网线后马上重连，会拿到日志并接管座位，这是允许的，不算漏洞。",
+  "disconnect_host_leave_fairness": "【没有房主】本路线没有「房主离开」这个问题，任何一方离开都只是该座位转为影子。\n【建议参数（参照先例 item 的区间，推断）】心跳判定断线 4–6 秒（SteamNetworkingMessages 会话状态+应用层心跳）；回合计时 30–60 秒（战棋快节奏 15–20 秒）；断线后本座位继续照常计时，超时则由影子出默认指令；重连宽限 60–120 秒，期间在回合边界可以接管；影子托管上限 6–10 回合或 3–5 分钟。\n【真实断线/对端断线】掉线方重连后向任一存活方索取「最后一致快照+之后的日志」，本地重算，哈希对上后在下一个回合边界收回控制权（不需要「换主」，也不会因为某个房主离开而卡死）。\n【双方同时断线（2 人局）】每一方都只看到对方消失，无法区分是谁的网络断了。建议规则：本机自检（SteamNetworkingUtils 中继网络状态、能否连到 Steam）——自己仍连得上 Steam、对方失联，就判对方断线并本地运行影子；自己也连不上 Steam，就判自己断线。若两边都判自己断线，或者重连后双方日志分叉（各自都在跟影子打），则本局作废、双方带伤回到开战前，不判死（与先例「双断作废」一致）。\n【防误杀】作废规则偏向「不死人」；强退判定只看结果不看动机；真实崩溃按影子托管上限处理，不直接判死。\n【防无限卡死】每个状态机状态都有硬超时：承诺阶段超时→默认指令；揭示阶段超时→该方视为未提交（防止看完别人承诺后拖延）；哈希阶段超时→重算一次，仍不行则作废；最长单局时长设上限（例如 30 分钟），超时强制结算。\n【防恶意拔线】拔线不会让对局暂停（时钟照走），拔线者只换来影子托管，收益为负；但改客户端拒绝本地删档的人无法被 $0 方案约束，只能将来上云账本。",
+  "permadeath_integrity": "保障程度：$0 下为「中低」，接入云账本后为「中高」。\n【防误杀】确定性日志可以完整重放，任何「我是被 Bug 杀的」争议都能用同一构建本地重放核对（开发者可以要玩家上传日志重放，不需要服务器）；作废规则偏向不死人。\n【防回档/改档】$0 下权威存档在死者本地，永死由死者客户端执行，备份存档、关闭 Steam Cloud 回滚、改档都能复活，确定性本身防不住。可做的 $0 增强（推断，未见先例）：「墓碑流言」——每份死亡回执包含角色 ID（SteamID+创建序号）和双方签名，玩家每次遭遇时互相交换自己知道的墓碑列表；回档复活的角色用同一个 ID 再次出现，就可能被见过回执的人识别并拒战/标记。局限：第三方无法验证签名公钥属于谁，存在伪造墓碑陷害他人的风险，需要死者本人的签名，而死者恰恰可能不配合（强退）。\n【身份校验】开局用 Steam Auth Session Ticket（GetAuthSessionTicket → BeginAuthSession → ValidateAuthTicketResponse 回调）双向确认对方确实是该 SteamID，防冒充。\n【账本位置】$0：各方本地日志+回执；升级：云端只存「对局 ID、参与者 SteamID、开局快照哈希、最终哈希、阵亡角色 ID」，云端在争议时重算日志；也可以评估 Steam Leaderboard 等 Steam 后端做墓碑登记（见「轻量防作弊与永死防回档机制」item）。\n【漏洞边界】进战前角色快照来自本地存档，单机成长被改过的角色只要通过合法性上限校验就能带入；确定性只保证「战斗过程没被篡改」，不保证「进场的角色是真的」。",
+  "anti_cheat_light_and_upgrade_path": "【零维护轻量手段】① 确定性互验本身就是最强的轻量防作弊：改血量、改伤害、改位置都会在 1 个回合内造成哈希不一致；② 承诺-揭示防偷看对手本回合指令；③ 开局合法性校验（属性/装备/等级上限、成长曲线上限），双方都校验对方快照；④ Steam Auth Ticket 防冒充；⑤ 构建哈希握手防魔改版本；⑥ 本地累计不同步/作废/强退次数，写进 Lobby 成员元数据公开展示，供其他玩家自行回避。\n【防不住的】读内存看隐藏信息（只能靠玩法明牌规避）、2 人局故意制造不同步来作废、回档复活。\n【升级路径】确定性日志是天然的升级接口：将来上轻云，只需要加一个「日志上传+离线重算仲裁+阵亡登记」的小服务（几百行代码），客户端只需在结算时多发一次上传；再往上可以做成全权威专服（C2），规则代码原样复用为服务端判定。",
+  "engineering_difficulty": "3/5。理由：回合制规则写成纯整数函数，对 AI 来说并不难，承诺-揭示也就几十行；真正的难点在三处——① 维持确定性纪律（零 float、排序、单一 RNG），需要靠门禁持续守住；② 锁步状态机的超时、重算、作废、影子接管、重连回放等分支；③ 不同步排查（AoE、Factorio 都说这是最顽固的 Bug）。整体比 D2 换主简单（不需要迁移），比 A1 房主权威多出确定性纪律和仲裁逻辑。",
+  "ai_coding_confidence": "3/5（只做 1v1+锁房时可到 4/5）。理由：纯函数规则和整数运算是 AI 擅长的；状态机分支用表驱动，加上无头双实例测试可以兜住。高频写错点：在规则里混入 float/randf/sin、依赖 Dictionary 遍历顺序、用 var_to_bytes(Dictionary) 算哈希、把 await/动画写进结算、揭示时不校验承诺或不绑定回合号、重连时只同步状态不同步日志。这些都能被「双实例 1 万局随机对打哈希对账」和「源码门禁 grep」自动抓出来，零基础开发者不读代码也能验收。",
+  "network_cn_stability": "4/5。理由：回合制对延迟极不敏感，每回合两轮往返（承诺+揭示）在中↔港（SDR 约 37ms）几乎无感，中↔欧（178–260ms）每回合多出约 0.3–0.6 秒，仍可接受；只走 Steam SDR，不需要打洞，不受大陆 CGNAT 影响；全网状下每回合等待的是最慢那条链路，6 人跨洲混战时会明显拖慢（所以不给 5 分）；可靠消息在 2% 丢包下只会增加重传延迟，不会分叉。",
+  "dev_weeks_estimate": "1v1 锁房：约 4–6 周；区域房×局部 1v1（含见证人、JIP 回合边界加入）：约 7–10 周；同图混战（6 人网状、多数仲裁、冲突规则）：约 10–14 周。假设：零基础+AI 编码，网络传输层复用 X4 的 Transport/Steam 封装与测试脚手架，不含玩法内容；其中约 1/3 时间用于确定性门禁、双实例对账测试、跨平台（Windows/Linux/Proton）哈希核对与断线注入（推断）。（周数为推断估算[不确定]，无同类零基础+AI 项目的实测数据）",
+  "monthly_cost_maintenance": "$0 档：每月 ¥0。只用 Steam Lobby + SteamNetworkingMessages/SDR，没有服务器。日常维护几乎为零；隐藏代价在于每次更新版本都要跑一次跨平台哈希对账回归，并处理玩家上报的「不同步」日志（可以让玩家一键导出对局日志，开发者本地重放定位）。\n升级档（可选）：一台 ¥35–60/月的香港/新加坡轻量服只做日志收存+争议重算+阵亡登记，CPU 几乎为零；维护是每周看一眼仲裁队列和磁盘；服务器宕机不影响对局，只是延后落账，运维风险远低于实时专服。",
+  "compliance_risks": "低。纯 P2P 不涉及大陆机房备案；对局日志包含 SteamID 与对局数据，若将来上云要写隐私说明（GDPR/个保法下 SteamID 属于个人信息，需提供删除途径）；Stop Killing Games 类停服法规对本路线基本无影响，因为对局本身不依赖服务器；Steam 政策方面，用 Auth Ticket 与 Lobby 元数据属于正常用法。",
+  "longtail_shutdown_resilience": "高。没有任何服务器依赖，Valve 的 SDR/Lobby 只要还在就能玩；即使将来上了云账本，停服后也只是退化为「自觉永死+作废规则」，不会变砖；还可以开源仲裁器，或允许社区自建账本。唯一的长尾风险是新旧版本不能混战，停更后版本会冻结，反而更稳定。",
+  "testing_acceptance_points": "1) 无头双实例对打：同一进程里跑两份 RulesCore，用随机指令自动对打 1 万局，每回合哈希必须 100% 一致（红线：出现 1 次不一致即不通过）。\n2) 跨平台对账：同一组日志在 Windows、Linux 原生、Steam Deck/Proton 上重放，最终哈希必须一致。\n3) 源码门禁：rules/ 目录 grep 不得出现 float、randf、randi(、sin(、cos(、Time.、await。\n4) 篡改注入：测试开关让一方每隔若干回合翻转一个 HP 字节，要求 1 回合内弹出「不同步」横幅，并走重算/作废流程，不得卡死。\n5) 承诺扣留注入：一方收到承诺后不揭示，要求超时后按默认指令推进。\n6) 断线注入：本机双开或双机，在承诺/揭示/哈希三个阶段分别杀进程、拔网线、用 clumsy 制造 300ms 延迟+5% 丢包；红线：0 次无限卡死、0 次双方各判对方死亡、重连 60 秒内能接管。\n7) 回放验收：任意对局导出日志后在另一台机器上重放，结局一致。\n8) 日志横幅：屏幕角落常驻「回合 N｜哈希前 8 位｜双方一致/分叉」，零基础开发者双机目测即可验收。",
+  "sweet_spot": "回合制或小棋盘战棋，棋盘信息全公开（只有本回合指令保密），纯 1v1 或「区域房×局部 1v1（旁观者当见证人）」，开局锁房或只在回合边界接纳新成员，预算严守 $0 或要求停服不变砖，并且能接受「$0 阶段永死靠自觉、争议作废」。",
+  "collapse_redlines": "1) 规则里出现物理、浮点、实时移动，或依赖引擎寻路，确定性成本陡增；2) 玩法强依赖隐藏信息（战争迷雾、暗牌、隐身陷阱），锁步等于全图透视；3) 6 人同图混战+随时 JIP+跨洲，每回合等待和串谋仲裁问题同时爆发；4) 要求 $0 却又要强防回档/强防 2 人局作弊，本路线无解，必须上云账本/仲裁；5) 多版本并存（不同步排查失控）。",
+  "steam_precedents": "1) Age of Empires（Ensemble，1997，自研引擎）：只传指令的锁步，不同步即停止游戏；GDC 2001 文章《1500 Archers on a 28.8》，不同步是项目最顽固的 Bug。\n2) Factorio（Wube，自研 C++，Steam）：确定性锁步，靠每 tick CRC 和「重载」调试模式排查不同步；2024 年仍在修 7 年前埋下的不同步 Bug。说明确定性要长期维护，但可控。\n3) Battle for Wesnoth（开源回合制战棋，Steam）：各客户端只交换同步动作并各自计算状态，随机种子由 MP 服务器按动作下发；出现非法/矛盾指令即报 OOS，回放与联机共用同一机制。它是回合制确定性同步最接近本项目的公开先例，区别是有官方中转服务器负责种子。\n4) Civilization VI（Firaxis）：社区大量「Desync」报告，开发者曾让玩家开启网络日志并提交两边日志排查；模组会显著增加不同步。说明即便是 3A 回合制，内容/模组一致性也是不同步的主要来源。\n5) Slay the Spire 2（Mega Crit，Godot，2026-03 抢先体验，最多 4 人合作）：房主制 P2P，玩家指南里出现「Desync Detected」错误。具体采用锁步还是状态同步，官方未公开[不确定]；它是 Godot 回合制联机上 Steam 的最新大型先例。\n6) Into the Breach（Subset，2018）：单机，但「敌人意图公开、几乎没有随机、结算顺序固定」的确定性战棋设计，是本路线玩法侧的理想模板（不是联机先例）。\n7) Frozen Synapse（Mode 7）：同时出招的回合制战术，由官方服务器收齐双方指令后结算并保存回放，属于「同步出招+服务器」形态，可作为本路线上云后的对照。\n8) 格斗游戏 GGPO/回滚系（如 Skullgirls 等）：只传输入、各自模拟，同样依赖确定性；Godot 社区有 snopek 的 Rollback Netcode（Godot 3）和 SG Physics 2D 定点物理作为参考实现。\n9) 反例：Supreme Commander 等 RTS 在跨编译器/跨 CPU 时遭遇浮点不同步（forrestthewoods 博客），Proton 下 AoE、MK11 与 Windows 玩家不同步（CodeWeavers 2022）。",
+  "lessons_for_this_project": "（以下均为判断/推断）\n1) 对本项目而言，确定性比 A1/D2 更「省心」：回合制状态小、只有整数格子，确定性纪律的成本远低于 RTS；换来的好处是没有房主、没有换主、影子任一端可算、对局日志天然可重放仲裁。\n2) 一开始就定死「规则层零 float」，并用门禁脚本强制执行：这是 Proton/Steam Deck 时代避免跨平台分叉的唯一稳妥做法。\n3) 玩法要配合架构：棋盘全公开，只有本回合指令通过承诺-揭示保密；不要做战争迷雾和暗牌，否则锁步等于给作弊者开图。\n4) 2 人局的仲裁漏洞要正视：$0 阶段规则写成「重算后仍不一致即作废、带伤撤离、没收携带物」，让「故意制造不同步」的收益不高于正常认输；区域房里尽量让旁观者当见证人。\n5) 把云仲裁当作「以后再加的插件」，而不是前置依赖：日志格式和签名接口第一天就设计好，上线后若作弊/回档投诉多，再花 ¥35–60/月加一个离线重算仲裁服务，客户端几乎不用改。\n6) 与 D2 换主路线相比，本路线可以复用 X4 的传输层与哈希对账测试，但不复用换主逻辑；如果开发者已经对 D2 很熟，也可以采用「房主权威+每回合哈希互验」的折中方案，把锁步只用在仲裁和回放上（这是一种混合：状态同步执行，确定性做审计）。\n7) 优先级建议：纯 1v1 或区域房×局部 1v1 + 锁房 + 回合制/战棋 + $0/不变砖，是本路线的最佳落点；同图 6 人混战+JIP 应推迟到二期。\n8) 测试脚手架比代码更重要：双实例 1 万局对账、跨平台重放、篡改/扣留/断线注入三件套，应在第一个可玩版本之前就跑通。",
+  "sources": [
+    {
+      "title": "1500 Archers on a 28.8: Network Programming in Age of Empires and Beyond",
+      "url": "https://www.gamedeveloper.com/programming/1500-archers-on-a-28-8-network-programming-in-age-of-empires-and-beyond",
+      "publisher_date": "Game Developer（原 Gamasutra），Mark Terrano & Paul Bettner，GDC 2001"
+    },
+    {
+      "title": "Deterministic Lockstep",
+      "url": "https://gafferongames.com/post/deterministic_lockstep/",
+      "publisher_date": "Gaffer On Games，Glenn Fiedler，2014"
+    },
+    {
+      "title": "Friday Facts #47 - CRC fun",
+      "url": "https://direct.factorio.com/blog/post/fff-47",
+      "publisher_date": "Wube Software 官方开发日志，2014"
+    },
+    {
+      "title": "Friday Facts #415 - Fix, Improve, Optimize",
+      "url": "https://direct.factorio.com/blog/post/fff-415",
+      "publisher_date": "Wube Software 官方开发日志，2024"
+    },
+    {
+      "title": "Desynchronization - Factorio Wiki",
+      "url": "https://wiki.factorio.com/Desynchronization",
+      "publisher_date": "Factorio 官方 Wiki"
+    },
+    {
+      "title": "OOS (Out of Sync) - Wesnoth Wiki",
+      "url": "https://wiki.wesnoth.org/OOS_(Out_of_Sync)",
+      "publisher_date": "Battle for Wesnoth 官方 Wiki"
+    },
+    {
+      "title": "ucrtcringe.dll: reverse engineering ucrtbase.dll for pain and non profit",
+      "url": "https://codeweavers.com/blog/rbernon/2022/9/12/ucrtcringedll-reverse-engineering-ucrtbasedll-for-pain-and-non-profit",
+      "publisher_date": "CodeWeavers（Wine 开发者 Rémi Bernon），2022-09-12"
+    },
+    {
+      "title": "Synchronous RTS Engines 2: Sync Harder",
+      "url": "https://www.forrestthewoods.com/blog/synchronous_rts_engines_2_sync_harder/",
+      "publisher_date": "Forrest Smith 博客"
+    },
+    {
+      "title": "Crypto — Godot Engine documentation",
+      "url": "https://docs.godotengine.org/en/stable/classes/class_crypto.html",
+      "publisher_date": "Godot 官方文档（stable）"
+    },
+    {
+      "title": "GDScript determinism - Godot Forum",
+      "url": "https://forum.godotengine.org/t/gdscript-determinism/108246",
+      "publisher_date": "Godot 官方论坛，2025-04"
+    },
+    {
+      "title": "Is Random deterministic between platforms? - Godot Forum",
+      "url": "https://forum.godotengine.org/t/is-random-deterministic-between-platforms/135974",
+      "publisher_date": "Godot 官方论坛，2026-03"
+    },
+    {
+      "title": "Into the Breach style tactics in GDScript: rules as events, previews on a cloned board",
+      "url": "https://forum.godotengine.org/t/into-the-breach-style-tactics-in-gdscript-rules-as-events-previews-on-a-cloned-board-and-attacks-that-move-when-pushed/146380",
+      "publisher_date": "Godot 官方论坛，sparepartsstudio，2026-11-03"
+    },
+    {
+      "title": "Klotho — Deterministic multiplayer for Godot(.NET)",
+      "url": "https://godotengine.org/asset-library/asset/5234",
+      "publisher_date": "Godot 资产库"
+    },
+    {
+      "title": "Getting started with SG Physics 2D and deterministic physics in Godot",
+      "url": "https://godotforums.org/d/28338-getting-started-with-sg-physics-2d-and-deterministic-physics-in-godot-good-for-rollback-netcode",
+      "publisher_date": "Godot Forums，dsnopek"
+    },
+    {
+      "title": "Godot Rollback Netcode (Godot 3)",
+      "url": "https://godotengine.org/asset-library/asset/1165",
+      "publisher_date": "Godot 资产库，snopek-games"
+    },
+    {
+      "title": "User Authentication and Ownership (Session Tickets)",
+      "url": "https://partner.steamgames.com/doc/features/auth",
+      "publisher_date": "Valve Steamworks 官方文档"
+    },
+    {
+      "title": "How multiplayer works in Slay the Spire 2",
+      "url": "https://www.pcgamer.com/games/roguelike/slay-the-spire-2-multiplayer-co-op",
+      "publisher_date": "PC Gamer，2026"
+    },
+    {
+      "title": "Frozen Synapse Prime – online multiplayer explained",
+      "url": "https://blog.eu.playstation.com/2014/09/18/frozen-synapse-prime-ps-vita-online-multiplayer-explained/",
+      "publisher_date": "PlayStation Blog，2014-09-18"
+    },
+    {
+      "title": "Road to the IGF: Subset Games' Into the Breach",
+      "url": "https://gamedeveloper.com/game-platforms/road-to-the-igf-subset-games-i-into-the-breach-i-",
+      "publisher_date": "Game Developer，2018"
+    },
+    {
+      "title": "Civilization VI desync 讨论（Steam 社区）",
+      "url": "https://steamcommunity.com/app/289070/discussions/4/1698294337792003227",
+      "publisher_date": "Steam 社区，2016 起"
+    },
+    {
+      "title": "Proof-of-Turn（含同时隐藏回合的承诺流程）",
+      "url": "https://arxiv.org/pdf/2304.07384",
+      "publisher_date": "arXiv，2023"
+    },
+    {
+      "title": "X4-Infection-Strike docs/换主与测试方案.md（状态哈希校验、零分叉指标）",
+      "url": "file:///home/user/x4-infection-strike/docs/换主与测试方案.md",
+      "publisher_date": "开发者本人项目，2026"
+    }
+  ],
+  "uncertain": [
+    "steam_precedents",
+    "dev_weeks_estimate"
+  ]
+}
