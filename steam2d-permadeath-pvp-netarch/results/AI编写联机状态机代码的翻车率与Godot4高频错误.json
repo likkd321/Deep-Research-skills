@@ -1,0 +1,224 @@
+{
+  "name": "AI编写联机状态机代码的翻车率与Godot4高频错误",
+  "item_type": "工程可行性",
+  "architecture_codes": "全部路线（影响最大：D1/D2/D3/D4/D5 换主与去中心类最差；A1/C2 单一权威与 E1 异步最稳；A2/B2 确定性路线取决于回合制还是实时）",
+  "one_line_summary": "AI 写单机规则和单一权威联机已经够用；换主、去中心与断线状态机的语义错误不会报错，只能靠无头测试、哈希对账和断线注入兜住。",
+  "core_mechanism": "【核心事实一：AI 的翻车点已经从“写错语法”转到“语义正确性”】2026 年的前沿模型写 Godot 4 GDScript，语法和 API 层面基本过关：厂商 Ziva 2026-11 用 GPT-6 Luna 测 150 个回答，Godot 3 API 污染 0/150，但仍有 7/150 的代码在 4.7.2 里跑不起来（4 个解析错误、3 个只在运行时报错）；Flockbay 的 15 题 Godot 4 基准里，Opus 5.5、Sonnet 5.5、GPT-6.1 Sol 都是 15/15。可一旦评测的是“运行时行为对不对”，通过率立刻掉到一半左右：GameLogicBench（2026-09）用逐帧状态断言测 72 个 Godot 玩法逻辑任务，最好成绩 52.78%，任务从单一机制扩到多系统交互、再到仓库级功能，所有模型都在下滑，失败的提交大多“能运行但行为错”；GameDevBench 的 333 个 Godot 4 任务最好 53.8%。并发题方面，CONCUR（ISSTA 2026）用模型检测验证 115 道 Java 并发题，最好的 GPT-5 一次通过率 77.4%，三次 91.3%；死锁、竞态、终止错误合计约占失败的 12%，而且论文指出，普通动态测试会把有并发缺陷的程序误判为正确。分布式协议上，SysMoBench 发现模型写 TLA+ 的语法通过率接近 100%，但对照真实实现的一致性很差，典型错误是把多步代码路径压成一个原子动作。这正是换主、断线处理里竞态的根源。\n【核心事实二：联机状态机的错误大多“静默”】Godot 的 @rpc 默认是 authority + call_remote + reliable + 通道 0；RPC 签名是对脚本里所有 RPC 做校验和，节点路径必须在各端完全一致，官方文档明说出错时报错信息可能不指向真正原因。authority 设错时 RPC 常常静默失败；对一个已被释放或永远不会发出的信号做 await，协程会永久挂起，也不报错；MultiplayerSynchronizer 在后加入的玩家节点还没就绪时会报 Node not found；Godot --headless 运行时出了 SCRIPT ERROR，退出码照样是 0。这类错误让“AI 说跑通了”与“真机联机正常”之间差了一大截。\n【核心事实三：开发者 X4 项目的一手经验】X4（Godot 4.7.2 + GodotSteam v4.24-gde，D2 硬冻结换主 + D4 分权移动）从 2026-11-25 起由 Claude Code 和 Antigravity 两个 AI 协作编码。它先建了一套门禁：parse_gate 用正则拦 Godot 3 语法、禁用的网络类和 core 层的 await/Timer；run_gate 要求退出码为 0、日志里没有错误关键字、并且出现预期横幅，三条同时满足才算过；另有 GUT 单测、多进程 ENet 冒烟、16 人带宽回归，以及在 5 个高危瞬间随机强杀房主、连跑 100 局的混沌换主压测。这套工具链抓到了一批真实 Bug：快照漏了 attack_pause_sec 这一个字段，导致 100 局里 10 次哈希分叉；EnetTransport.poll 回调里 shutdown 引发空指针重入；同一帧内倒计时的推进顺序错误；64 位 steam_id 经 JSON 往返被截断（…3598 变成 …3600）。但也有 3 个严重联机 Bug 是自动门禁全绿、由开发者真机试玩才发现的：① 房主端渲染位置从不刷新，Bot 隐身移动和开枪，看得见的只是原地残影；② 三窗口崩溃换主卡满 50 秒，背后是两个竞态：早连空端口后不重试，晚连入错过 0.35 秒的 RESUME 广播窗口；③ 客户端每 1.5 秒被拉回一次：热备坐标摘要无条件覆盖了本机的预测位置，而且误走可靠通道，造成队头阻塞。这 3 个问题修复后都补成了自动化回归测试。",
+  "key_data_points": "1) CONCUR（arXiv 2603.03683，ISSTA 2026，学术）：115 道 Java 并发题，用 JPF 模型检测验证；GPT-5 一次通过率 77.39%、三次通过率 91.30%，最差的 mistral:7b 只有 2.61%；全部失败中，编译错误约占 70.4%，未捕获异常 11.8%，终止错误 4.5%，竞态 4.2%，死锁 3.7%；CodeBLEU 与正确性基本不相关。\n2) GameLogicBench（arXiv 2609.21562，2026-09，学术）：72 个 Godot 玩法逻辑任务、1451 个用例，逐帧状态断言；20 种模型与框架组合中最好 52.78%，任务范围越大通过率越低；不用变异体验证评测器时，错误提交也能通过。\n3) GameDevBench（arXiv 2602.11103 v2，2026-06，学术）：333 个 Godot 4 任务，最好是 Gemini 3 Pro 加截图和视频反馈，53.8%；玩法逻辑类平均约 51.4%；典型错误是节点挂错层级、漏连信号、资源挂错节点；没有联机任务。\n4) Ziva（2026-11-10，厂商博客，有利益相关）：GPT-6 Luna 150 个回答，Godot 3 API 错误 0/150（95% 置信上界约 2%），7/150 在 Godot 4.7.2 下失败（4 个解析错误、3 个运行时错误）；联网搜索时，23/60 的回答检索到了 Godot 3 旧文档页。\n5) Flockbay godot-llm-bench（2026-10-06，厂商开源，MIT）：15 题，Opus 5.5、Sonnet 5.5、GPT-6.1 Sol 均为 15/15，Haiku 4.5 首轮 11/15、修一次后 14/15；不涉及联机，也不考察多文件一致性。\n6) SysMoBench（arXiv 2509.23130，学术）：TLA+ 语法阶段接近 100%，对照 Etcd Raft 等真实实现的一致性检查成绩差；另一篇评测（arXiv 2606.05792）测了 30 个模型，结论是距离可靠的规约合成仍有明显差距。\n7) DistDebug-Bench（二手新闻转述，未核实一手来源）：LLM 智能体诊断分布式系统故障的准确率 32%–47%，人类专家 80% 以上 [不确定]。\n8) Veracode GenAI 代码安全报告 2025（厂商，100 多个模型、80 个任务）：45% 的任务引入了 OWASP Top 10 类漏洞；2026 版信息图显示 XSS 防护失败率 85%。\n9) METR 随机对照试验（2025-07）：资深开源开发者用 AI 后慢了 19%，本人却自认快了 20%；2026-02 更新：新招募开发者的速度变化为 −4%（置信区间 −15% 到 +9%）。说明“感觉快了”不可信，需要客观验收。\n10) Agentic PBT（arXiv 2510.09907，NeurIPS 2025，Claude Opus 4.1 驱动的属性测试智能体）：生成的 Bug 报告 56% 属实、32% 值得报给维护者；PBT-Bench（2026）显示 Hypothesis 脚手架能让中等能力模型提升 20 个百分点以上。\n11) X4 项目实测（一手，2026-11-25 至 12-13）：门禁 PARSE_GATE_OK n=59、GUT 76/76；100 次混沌换主首轮抓出 10% 哈希分叉，修复后 freezes=0、dups=0、div=0，崩溃续局 96%；16 人同层房主上行 560.6 kbps，低于 600 的红线；var_to_bytes(Dictionary) 比手写二进制大 55 倍（125 KB 对 1.6 KB）；16–24 人挂 MultiplayerSynchronizer 实测 4.2–7.4 Mbps、15000 PPS；3 个严重联机 Bug 逃过全部自动门禁，靠真机试玩发现。\n12) 社区案例：Godot 论坛 2026-04 的“vibe coding 银河城失败复盘”，投入约 40 小时后放弃，AI 写的状态机退化成玩家脚本里的一个全局变量，智能体一次处理超过 2–3 个脚本就力不从心；HN“Wk.6 of Vibecoding an MMO”，6 周开发，峰值约 35 人同时在线，远端玩家抖动、残影，未见任何正式测试；Summer Engine（厂商）称 Don't Pray 约 2.5 个月、花了约 2000 美元 AI 额度，常见错误是 RPC 名不匹配、通道选错、同步属性拼写错误。",
+  "godot4_godotsteam_implementation": "本项能力边界写的是“怎样让 AI 写出的联机代码可验收”，不重复写传输层细节（另见平台基础类 item）：\n1) 分层：规则内核 core/ 只放纯数据和纯函数，不碰 Node、Timer、await，必须能无头运行；联机层 net/ 只负责收发、序列化、会话与超时；表现层 view/ 只读状态。这正是 X4 铁律 2、3、10 的做法，能把 AI 最容易写错的竞态限制在 net/ 这一层。\n2) 状态机用表驱动：把（当前状态, 事件）→（下一状态, 动作）写成 data/*.json 或 GDScript 常量字典，由一个通用的 step() 推进；非法转移一律记日志并拒绝。AI 改规则时只改表，测试可以穷举遍历表里每一条转移。netfox 的 RewindableStateMachine 文档提醒，回滚时状态变化信号会重复触发、各端不一定都触发，监听方必须幂等。\n3) 传输层：沿用 X4 已验证的 SteamNetworkingMessages（GodotSteam v4.24-gde 官方预编译）加 ENet 本机双开；不用 SteamMultiplayerPeer、MultiplayerSynchronizer、MultiplayerSpawner 管核心实体，避免固定 peer 1、可见性和 Node not found、peer ID 冒充等坑；用 parse_gate 正则直接禁掉这几个类。\n4) 协议：手写 PackedByteArray 二进制；每条消息带协议版本、单调递增的 match_term/host_term、seq，以及回合号或 tick 号；收到旧任期、旧序号一律丢弃。不要对不可信数据用 bytes_to_var_with_objects。\n5) 身份：持久化主键一律用 64 位 steam_id（存 JSON 时转字符串），peer_id 只作临时路由。\n6) 测试脚手架：GUT 单测（版本锁 v9.7.1）；Python 拉起多个 godot --headless 进程，Windows 隔离 APPDATA，Linux 隔离 XDG_DATA_HOME；tools/run_gate.py 用三条件判通过；混沌脚本在指定状态下 os.kill 某个进程；状态哈希用 hash() 或对规范化字节流做 sha256；录下每回合的输入日志，供确定性回放。\n7) 版本：X4 锁 Godot 4.7.2-stable。官方文档 stable 页面在 2026-12 已显示为 4.8 [不确定：4.8 是否已正式稳定，X4 的锁定文件注释称 4.8 仍是 beta]。升级引擎前必须整套门禁全绿才放行。",
+  "known_limitations_pitfalls": "【AI 编码高频写错清单（Godot 4 联机向，按危害排序）】\n1) authority 与 @rpc 模式：把默认的 authority 当成 any_peer，于是客户端发请求被静默丢弃；或者反过来随手加 any_peer，却不校验 multiplayer.get_remote_sender_id()，任何对端都能改状态。另外，set_multiplayer_authority 只在一端调用，各端对谁是权威看法不一致。GodotSteam v4.17–v4.23.2 还存在 peer ID 冒充 1 号的漏洞（oss-sec 2026-11-04）。\n2) peer_id 当主键：换主或重连后身份全乱。64 位 steam_id 经 JSON 或 float 往返被截断（X4 实测）。\n3) await 竞态：先 await 动画或计时器，再回来检查并修改状态，两个人能同时拿走同一件物品；await 了已释放节点的信号，或信号在 await 之前就已发出，协程永久挂起，断线流程卡死；规则层用 create_timer 倒计时，换主或快照时这个计时状态带不走。\n4) 序列化漏字段：新增的状态字段忘了写进快照和哈希，于是只在换主、重连、回放时才分叉（X4 中 attack_pause_sec 一个字段造成了 10% 的分叉）。其他常见问题：用 var_to_bytes(Dictionary) 导致体积膨胀；JSON 截断大整数；Dictionary 或 Array 的遍历顺序与浮点运算影响确定性；Godot 的 float 是双精度而 Vector2 是单精度，混用会让各端算出不同结果。\n5) 节点路径与 RPC 签名：两端节点名、路径或 RPC 声明不一致，触发校验和失败或 Invalid packet；后加入的玩家节点未就绪时收到同步，报 Node not found；动态生成的节点先收到 RPC、后完成复制。\n6) 只在房主视角测试：房主端直接读权威状态，客户端的插值、预测和拉回 Bug 全部漏网（X4 的 1.5 秒拉回、残影问题）。\n7) 测试假阳性：--headless 遇到 SCRIPT ERROR 退出码仍是 0；AI 写的测试只断言“不报错”，不断言最终状态；GameLogicBench 也证明，不用变异体验证测试本身，错误实现照样能通过。\n8) 通道与可靠性：每帧发可靠包；把位置摘要走可靠通道，丢包时造成队头阻塞；使用 unreliable_ordered。\n9) 多文件一致性：智能体一次只能照顾 2–3 个脚本，改协议时漏改另一端的编码或解码。这正是 GameLogicBench“范围越大通过率越低”的现实版本。\n10) 文档与语法版本：Godot 3 语法污染在前沿模型上已接近 0，但联网检索仍会翻到旧文档（Ziva：23/60），小模型和老模型仍会写出 yield、export、KinematicBody2D；建议保留 parse_gate 拦截，成本几乎为零。\n相关链接：Godot 高级多人游戏文档 https://docs.godotengine.org/en/stable/tutorials/networking/high_level_multiplayer.html ；论坛 MultiplayerSynchronizer 可见性问题 https://forum.godotengine.org/t/difficulties-with-multiplayersynchronizer-visibility/52577 ；RPC 校验和报错 https://forum.godotengine.org/t/rpc-checksum-error-handle/94782 ；tween 被 kill 后 await 挂起 https://forum.godotengine.org/t/coroutines-hangs-on-tween-finished-if-tween-kill-is-called/131958",
+  "fit_dim_A_room_combat": "纯 1v1 遭遇：高。参与方只有 2 个，状态机的组合数最小；断线、强退、同时断线这几种分支可以被穷举测试，AI 写对并被测试兜住的概率最高。\n多人区域房 × 局部 1v1：中。房间层（进出、可见性、谁在跟谁打）和战斗层（1v1）可以拆成两个独立状态机，战斗仍然复用 1v1 代码；难点在于“旁人不可乱入”的锁定逻辑、多个并发战斗实例的隔离，以及房主承载多场战斗时断线影响多人。AI 在拆分清楚的前提下可控。\n多人同图混战：低。N 方交战加上第三方介入、趁乱逃离、多人同时强退，状态组合呈指数增长；同一时刻多方修改同一目标，最容易出“两人同时击杀、结算两次或零次”的竞态；测试矩阵爆炸，零基础开发者无法逐一验收。若坚持要做，必须采用单一权威（房主或专服）并让同一回合内的事件严格串行化。",
+  "fit_dim_B_join_rules": "开局锁房：高。成员集合固定，握手、快照、哈希对账都简单，AI 出错面小。动态进出 JIP：中低。需要中途下发快照、同步可见性、新成员加入当前任期并对齐回合号、撤离时清理会话；X4 的实际经验是后加入者错过广播窗口导致卡死的竞态，Godot 内置同步器在后加入时的 Node not found 也是社区高频问题。必须为 JIP 单独写“任意时刻加入”的混沌测试。",
+  "fit_dim_C_combat_mechanism": "回合制 RPG：高。离散事件、天然串行，可以表驱动，很适合 AI 编写，也适合哈希对账和确定性回放。同步出招需要“提交—揭示”或房主收齐双方指令后再结算，并要设回合计时器，计时器必须存成状态字段而非 Timer 或 await；轮流回合比同步出招更简单。\n小棋盘快节奏战棋：中高。逻辑仍是离散格子，但“快节奏”意味着回合计时短、移动与卡位并发、出现同格冲突时的裁决顺序，以及逃生格的判定时机，AI 容易在同一 tick 的事件顺序上出错（X4 也有过帧顺序 Bug）。只要保持“房主按固定顺序结算一回合”的模型，仍可测试。",
+  "fit_dim_D_budget_longtail": "本 item 不直接决定成本，但影响“选哪条路线 AI 能写稳”：\n严守 $0：可行路线是 A1（状态同步房主，不迁移）或回合制确定性 P2P；AI 把握度中高。若为了 $0 去做 D2 换主或 D4/D5 去中心，AI 翻车率最高，需要 X4 级别的测试工具链，测试工作量翻倍。\n轻云 ¥35–100/月：权威专服（C2，策略型）或云账本加 P2P（B1）。单一权威的服务器代码是 AI 最擅长的形态之一，headless 测试也最自然；但 Veracode 的数据提醒，后端鉴权和输入校验类漏洞约占 45%，云端接口必须有专门的安全检查清单。\n官方、私房、停服不变砖三者兼得：需要同一份权威逻辑既能跑在官方专服、也能跑在玩家房主上（无头内核加可替换传输层）。只要 X4 式的 core/ 纯数据分层做到位，AI 可以维持两种部署共用一份代码；但两套部署形态意味着测试矩阵翻倍，零基础开发者必须依赖自动化脚本才能验收。",
+  "force_quit_shadow_handling": "从“AI 会怎么写错”的角度给出约束：\n1) 影子不是节点，是状态：在规则内核里把该座位的 controller 从 HUMAN(steam_id) 改成 SHADOW(steam_id)，复用 X4“座位控制者抽象（铁律 11）”加 Bot 接管的做法；影子的行动由权威方的同一个 AI 或规则函数（例如“防御/待机/随机合法动作”）产生。AI 常见的错误写法是在 peer_disconnected 里直接 queue_free 玩家节点，结果后续 RPC 报 Node not found，结算也找不到对象。\n2) 托管方：由当前权威方（房主或专服）托管；双方 1v1 P2P 时，由在线一方托管影子，结算需要可审计（见永死完整性）。\n3) 落账：影子被击杀时，生成一条“死亡事件”，带上 match_id、回合号、双方 steam_id、任期号和状态哈希。这条事件写入权威方日志，并在强退者重新上线时下发，由强退者本地强制落账。AI 常漏写的是“重新上线时补落账”的路径，以及同一事件的幂等去重（按 event_id 去重）。\n4) 竞态边界：强退恰好发生在“伤害已结算、死亡判定未广播”的瞬间；强退和对端断线同时发生；影子存活到回合计时结束。这些都必须写成混沌测试用例，逐个状态注入 kill -9。\n5) 漏洞边界：在 P2P 下，托管影子的一方可以伪造影子死亡，只能靠双方签名回执或云账本缓解；真断线与恶意拔线在客户端层面无法区分，只能依靠宽限期和重连窗口。",
+  "disconnect_host_leave_fairness": "AI 写断线流程最容易出两类故障：无限卡死（await 永不返回、广播窗口错过、重试缺失），以及误判（把房主暂时卡顿当成离开、只在一端判定断线）。可参考的量化做法：\n1) 判定改用应用层心跳，不依赖底层超时（GodotSteam 的 Messages 会话空闲几分钟后会静默关闭）：可参考 X4 的 1.5 秒弱提示、4 秒冻结、7 秒接管、50 秒兜底结算；回合制项目可以放宽，比如 3 秒提示、10 秒判定掉线、60–120 秒重连宽限（Summer Engine 默认重连宽限 2 分钟）。\n2) 每个等待都要有上限：任何 await 都要配超时分支；整局要有一个兜底“体面结算”终点，保证有限时间内必定结束（X4：50 秒）。\n3) 双方同时断线：没有任何一方能权威落账时，默认“不判永死、回滚到交战前快照”或“双方各自按最后一次双签快照落账”，避免误删档。\n4) 防恶意拔线：断线方在宽限期内的角色变成影子继续受击；若宽限期内重连，则恢复控制。\n5) 每条路径都要有回归测试：X4 中三窗口崩溃换主卡满 50 秒的问题，是先由人工发现、再写进真实 3 进程 proc.kill 测试套件（5/5 通过）。",
+  "permadeath_integrity": "AI 层面的风险集中在两处：一是“死亡事件只写一次、必须写一次”（幂等与持久化顺序），二是身份字段（64 位 steam_id 截断、用 peer_id 当主键）。建议：\n1) 死亡账本用追加写日志（event_id、match_id、回合号、双方 steam_id、结果、状态哈希）；先落盘再展示死亡画面；启动时校验日志与存档是否一致。\n2) 写一个往返测试，断言 76561198012343598 这类大整数在 JSON、二进制、Steam Cloud 之间往返无损。\n3) 身份校验可用 Steam Auth Session Ticket，或 SteamNetworkingMessages 自带的发送者 SteamID，不信任 RPC 里自报的 ID（参考 GodotSteam peer ID 冒充漏洞）。\n4) 权威账本落点（本地、对端签名回执或云账本）由架构类 item 决定；本 item 的结论是：越靠近“单一权威加追加日志”，AI 越不容易写出“双落账”或“漏落账”。\n5) 回档防护：本地存档可以被备份还原，纯本地方案的保障程度低；要防回档必须有对端回执或云端记录 [判断]。",
+  "anti_cheat_light_and_upgrade_path": "零维护的轻量手段：权威方校验每条指令是否合法（行动点、射程、冷却、回合归属），客户端只发意图；用发送者 SteamID 而不是自报 ID 识别对端；协议带任期号和序号，防重放；每回合交换状态哈希，不一致就记录并以权威方为准；不用 bytes_to_var_with_objects。升级接口：把指令校验函数集中在规则内核的 validate_*() 里，将来迁到专服时原样复用；保留完整的输入日志，可在离线环境回放审计。注意：AI 写的联机代码默认缺少校验，并会随手加 any_peer。",
+  "engineering_difficulty": "按路线（以零基础加 AI 编码为前提）：异步 E1 为 2 分；权威专服 C2（回合制）为 3 分；无换主房主 A1 为 3 分；回合制确定性锁步为 3 分；实时回滚 A2 为 4 分；换主 D1/D2 为 4–5 分；D3/D4/D5 为 5 分。理由：难点不在代码量，而在于并发、断线状态的组合数，以及这些错误静默不报错、只能靠测试工具链发现。",
+  "ai_coding_confidence": "按路线：异步 E1 为 4 分（CRUD 类代码，AI 最强，但安全漏洞约占 45%，需要清单检查）；权威专服回合制 C2 为 4 分；无换主房主 A1 为 4 分（主要错在 authority、await、节点路径）；回合制确定性锁步 A2/B2 为 3 分（AI 容易漏掉确定性约束，但哈希对账能自动发现）；实时回滚为 2 分（Godot 物理无法手动步进，浮点混用）；换主 D1/D2 为 2 分（X4 证明能做成，但需要 100 次混沌测试加真机，且仍有竞态漏过自动化）；D3/D4/D5 为 1–2 分。参考数据：在逐帧行为断言的标准下，Godot 玩法任务最好约 53%，模型检测下并发题最好一次约 77%。",
+  "network_cn_stability": "不适用（本 item 评估的是代码正确性，与网络链路无关；网络稳定度见平台与中国大陆网络类 item）。间接影响：弱网会把 AI 代码里潜伏的时序 Bug 放大，必须用 clumsy 注入延迟和丢包来测（本机回环需按一半数值填写）。",
+  "dev_weeks_estimate": "只算网络与状态机模块，含测试与联调：先花 1–2 周搭测试工具链（门禁、GUT、多进程冒烟、日志横幅）；之后，回合制 1v1 加无换主房主约 4–7 周；多人区域房加 JIP 约 8–12 周；加换主约 12–18 周。假设：AI 写代码的速度不是瓶颈（X4 两天内就交付了 M2/M3 的代码与 100 次混沌压测），瓶颈在双机 Steam 联调、clumsy 弱网盲测和开发者亲自验收的轮次，每轮发现的 Bug 通常需要 1–3 天修复并补成回归测试 [推断]。",
+  "monthly_cost_maintenance": "本 item 本身不产生服务器费用。隐性代价有三项：一是 AI 额度（Summer Engine 案例自报约 2000 美元 / 2.5 个月，属厂商口径 [不确定]；个人订阅档约 20–200 美元/月）；二是每次改动联机代码都要重跑整套门禁（本机约数分钟，100 次混沌约数十分钟）；三是上线后诊断包的分析。维护建议：每周固定跑一次全量混沌测试与回放回归；玩家反馈的联机 Bug 一律先写复现用例再修。",
+  "compliance_risks": "低/不适用。唯一相关的是：AI 写的后端如果处理玩家数据（诊断包、日志），要脱敏 steam_id 以外的个人信息；另外不得把第三方授权素材或代码喂给 AI 工具（X4 规则已列入）。",
+  "longtail_shutdown_resilience": "与 AI 编码相关的长尾风险在于：多年后接手的人（或新一代 AI）只能读懂有测试、有文档的代码。core/ 纯数据加表驱动状态机加完整回归测试，等于给未来的维护者或开源专服留下“可执行规格”，便于发布专服程序或切回 P2P [判断]。",
+  "testing_acceptance_points": "零基础开发者不读代码也能验收的脚手架：\n1) 三条件门禁：退出码为 0、日志中无 SCRIPT ERROR / Parse Error / ^ERROR:、并出现预期横幅（例如 NET_SMOKE_PASS）。开发者只看最后一行是否是 ALL_GATES_PASS。\n2) 哈希对账：每回合各端打印“回合号:状态哈希”，脚本比对各端是否完全一致，任何分叉都直接判红。\n3) 断线注入：在状态机的每个状态（选招中、结算中、死亡判定中、撤离中）用 kill -9 杀掉房主、对端或双方，统计 0 次卡死、0 次双落账、0 次误删档，并且必定在规定时间内结束。\n4) 确定性回放：保存输入日志，用 headless 回放 N 遍，每遍最终哈希必须相同；玩家报告的 Bug 带着回放文件即可复现。\n5) 属性测试与不变量：例如“每场战斗恰好一条结算”“死亡的角色不会再行动”“双方 HP 变化等于已结算伤害之和”，用随机输入跑上千局。\n6) 表驱动覆盖率：脚本输出“状态转移表中已覆盖的转移数 / 总数”，必须达到 100%。\n7) 变异测试：故意改坏一个字段（例如不把某字段写进快照），确认测试会变红，以防 AI 写出“永远绿”的测试。\n8) 真机红线：开发者在双机加 clumsy 下亲手强退、拔网线各 10 次，界面上必须出现明确倒计时并能体面结算。“AI 说通过不算数”。",
+  "sweet_spot": "纯 1v1 加开局锁房加回合制，单一权威（房主不迁移，或轻量专服），规则内核无头、表驱动，配合哈希对账和断线注入。在这个组合下，AI 的把握度最高，开发者也能靠测试横幅验收。",
+  "collapse_redlines": "出现以下任一项，翻车率会急剧上升：需要换主、去中心或热备影子副本；多人同图混战叠加 JIP；实时动作要求预测、回滚和插值；规则层出现 await 或 Timer；没有自动化门禁就开始堆玩法；单次改动跨 3 个以上脚本却没有回归测试；只在房主视角测试。",
+  "steam_precedents": "1) Don't Pray（Steam PvP 射击，P2P 加语音）：据厂商 Summer Engine 自述，借助 AI 约 2.5 个月完成，花费约 2000 美元 AI 额度；没有独立的口碑或技术复盘 [不确定]。\n2) World of ClaudeCraft（2026-06，Levy Street，周末“vibe coding”做出的 MMO）：被社区批评可扩展性、网络代码、数据库结构和安全性都不过关，被视为概念验证而非产品。\n3) HN“Wk.6 of Vibecoding an MMO”（浏览器游戏）：远端玩家抖动、残影，峰值约 35 人在线时出现掉线，没有正式测试。\n4) fly.pieter.com（2025，Python websockets 多人飞行，AI 编写）：商业上很成功，但属于弱一致性的休闲多人，并非权威 PvP；没有找到一手的联机故障复盘。\n5) Godot 论坛 2026-04“vibe coding 银河城失败复盘”（单机）：约 40 小时后放弃，状态机退化，智能体处理不了超过 2–3 个脚本。\n6) 反例中的正面样本：开发者本人的 X4（Godot 4.7.2 + GodotSteam，16 人实时加 D2 换主），在“先建门禁、后写内容”的流程下，三周内完成了联机、换主与 100 次混沌压测全绿，并已在真机 Steam SDR 下跑通（尚未发售）。\n7) 可借鉴的确定性同步先例（非 AI）：Factorio（锁步，desync 报告附带双方存档，heavy mode 每 tick 存读对比）、OpenTTD（随机数状态校验和）、Supreme Commander（每秒对全状态做哈希）。这些都证明“哈希对账加回放”是确定性路线的标配。",
+  "lessons_for_this_project": "[判断] 1) 第一周不写玩法，先把 X4 的 tools/ 移植过来（parse_gate、run_gate、run_net_smoke、混沌脚本、versions.txt）和 docs/编码规则.md。这是把 AI 翻车率从“不可控”压到“可测量”的最低成本手段。\n[判断] 2) 本项目是回合制或小棋盘战棋，离散、可串行化，比 X4 的实时动作对 AI 友好得多。优先选单一权威加开局锁房；能不换主就不换主，因为 X4 的换主虽然做成了，但它是全项目 Bug 最密集的区域。\n[判断] 3) 战斗、断线、影子、结算全部写成一张状态转移表，并让测试脚本遍历每条转移、在每个状态注入强退。永死对应的“死亡落账”路径必须有幂等测试和往返测试。\n[判断] 4) 编码规则里新增 5 条：规则层禁止 await 和 Timer；禁止用 peer_id 做主键；禁止使用 MultiplayerSynchronizer、Spawner 和 SteamMultiplayerPeer；任何 any_peer 的 RPC 都必须校验发送者；每加一个状态字段，就要同时加进快照、哈希和往返测试。\n[判断] 5) 模型选择：Godot 3 语法污染在 2026 年的前沿模型上已基本消失，但多文件一致性和并发语义仍是短板。联机核心模块用最强档模型，并要求它先写测试、再写实现。\n[判断] 6) 验收文化：X4 有 3 个严重联机 Bug 是自动门禁全绿后由真机发现的，所以必须保留“开发者双机加弱网亲测”这一环；每发现一个，就让 AI 补成自动化回归测试，形成“测试网越补越密”的正循环。\n[推断] 7) 粗略估计，按以上做法，回合制 1v1 单一权威路线的联机模块成功交付概率较高；若坚持换主加多人混战加 JIP，即使有 X4 的工具链，也需要预留 2–3 倍的联调时间。",
+  "sources": [
+    {
+      "title": "CONCUR: Benchmarking LLMs for Concurrent Code Generation",
+      "url": "https://arxiv.org/abs/2603.03683",
+      "publisher": "arXiv / ISSTA 2026"
+    },
+    {
+      "title": "GameLogicBench: Evaluating Coding Agents on Runtime Game Logic with Tick-Level State Assertions",
+      "url": "https://arxiv.org/abs/2609.21562",
+      "publisher": "arXiv / 2026-09"
+    },
+    {
+      "title": "GameDevBench: Evaluating Agentic Capabilities Through Game Development",
+      "url": "https://arxiv.org/html/2602.11103",
+      "publisher": "arXiv / v2 2026-06"
+    },
+    {
+      "title": "SysMoBench: Evaluating AI on Formally Modeling Complex Real-World Systems",
+      "url": "https://arxiv.org/abs/2509.23130",
+      "publisher": "arXiv"
+    },
+    {
+      "title": "Can LLMs Write Correct TLA+ Specifications?",
+      "url": "https://arxiv.org/abs/2606.05792",
+      "publisher": "arXiv / 2026"
+    },
+    {
+      "title": "Can LLMs model real world systems in TLA+ (SIGOPS blog)",
+      "url": "https://sigops.org/2026/can-llms-model-real-world-systems-in-tla",
+      "publisher": "SIGOPS / 2026"
+    },
+    {
+      "title": "RFCLLM: Evaluating LLMs' Reasoning Ability of Network Protocol State Machines",
+      "url": "https://arxiv.org/abs/2609.13389",
+      "publisher": "arXiv / EMNLP 2026 Findings"
+    },
+    {
+      "title": "Why does ChatGPT keep giving me Godot 3 code? We tested 150 answers",
+      "url": "https://ziva.sh/blogs/chatgpt-godot-3-code",
+      "publisher": "Ziva（厂商）/ 2026-11"
+    },
+    {
+      "title": "7 Godot 4 API calls your AI assistant still gets wrong",
+      "url": "https://dev.to/ziva/7-godot-4-api-calls-your-ai-assistant-still-gets-wrong-3ep6",
+      "publisher": "Ziva / DEV"
+    },
+    {
+      "title": "The best LLM for Godot (flockbay godot-llm-bench)",
+      "url": "https://dev.to/orellanaed/the-best-llm-for-godot-37fo",
+      "publisher": "Flockbay（厂商）/ 2026-10"
+    },
+    {
+      "title": "Multiplayer Games with AI in Summer Engine (2026 Capability and Roadmap)",
+      "url": "https://www.summerengine.com/blog/multiplayer-games-with-ai",
+      "publisher": "Summer Engine（厂商）/ 2026-05，10 月更新"
+    },
+    {
+      "title": "Post-mortem of my failed attempt to vibe-code a metroidvania game",
+      "url": "https://forum.godotengine.org/t/post-mortem-of-my-failed-attempt-to-vibe-code-a-metroidvania-game/137567",
+      "publisher": "Godot Forum / 2026-04-23"
+    },
+    {
+      "title": "World of ClaudeCraft: AI builds MMO in 2 days",
+      "url": "https://www.notebookcheck.net/World-of-ClaudeCraft-AI-builds-MMO-in-2-days-here-s-why-gamers-aren-t-impressed.1327938.0.html",
+      "publisher": "Notebookcheck / 2026-06"
+    },
+    {
+      "title": "Wk. 6 of Vibecoding an MMO (HN)",
+      "url": "https://hn.nuxt.dev/item/49545547",
+      "publisher": "Hacker News / 2026"
+    },
+    {
+      "title": "VibeGame: Exploring Vibe Coding Games",
+      "url": "https://huggingface.co/blog/vibegame",
+      "publisher": "Hugging Face 博客"
+    },
+    {
+      "title": "fly.pieter.com vibe coded multiplayer flight simulator",
+      "url": "https://levels.io/full-multiplayer-python-websockets-game-ai",
+      "publisher": "levels.io / 2025"
+    },
+    {
+      "title": "Godot High-level multiplayer（@rpc 默认值、RPC 校验和、节点路径要求）",
+      "url": "https://docs.godotengine.org/en/stable/tutorials/networking/high_level_multiplayer.html",
+      "publisher": "Godot 官方文档（页面显示 4.8）"
+    },
+    {
+      "title": "MultiplayerSynchronizer class reference",
+      "url": "https://docs.godotengine.org/en/latest/classes/class_multiplayersynchronizer.html",
+      "publisher": "Godot 官方文档"
+    },
+    {
+      "title": "Difficulties with MultiplayerSynchronizer Visibility",
+      "url": "https://forum.godotengine.org/t/difficulties-with-multiplayersynchronizer-visibility/52577",
+      "publisher": "Godot Forum"
+    },
+    {
+      "title": "RPC checksum error handle",
+      "url": "https://forum.godotengine.org/t/rpc-checksum-error-handle/94782",
+      "publisher": "Godot Forum"
+    },
+    {
+      "title": "Multiplayer authority issues with Synchronizer and RPCs",
+      "url": "https://forum.godotengine.org/t/multiplayer-authority-issues-with-synchronizer-and-rpcs/143025",
+      "publisher": "Godot Forum"
+    },
+    {
+      "title": "Coroutines hangs on tween.finished if tween.kill() is called",
+      "url": "https://forum.godotengine.org/t/coroutines-hangs-on-tween-finished-if-tween-kill-is-called/131958",
+      "publisher": "Godot Forum"
+    },
+    {
+      "title": "GDScript determinism",
+      "url": "https://forum.godotengine.org/t/gdscript-determinism/108246",
+      "publisher": "Godot Forum"
+    },
+    {
+      "title": "netfox Rewindable State Machine guide",
+      "url": "https://foxssake.github.io/netfox/netfox.extras/guides/rewindable-state-machine",
+      "publisher": "foxssake / netfox 文档"
+    },
+    {
+      "title": "netfox Rollback caveats",
+      "url": "https://foxssake.github.io/netfox/latest/netfox/tutorials/rollback-caveats/",
+      "publisher": "foxssake / netfox 文档"
+    },
+    {
+      "title": "oss-sec: GodotSteam peer ID 1 impersonation",
+      "url": "https://seclists.org/oss-sec/2026/q4/518",
+      "publisher": "oss-security / 2026-11-04"
+    },
+    {
+      "title": "Veracode 2025 GenAI Code Security Report 新闻稿",
+      "url": "https://www.businesswire.com/news/home/20250730694951/en",
+      "publisher": "Veracode / 2025-07-30"
+    },
+    {
+      "title": "Veracode 2026 GenAI Report Infographic",
+      "url": "https://www.veracode.com/wp-content/uploads/2026-GenAI-Report-Infographic.pdf",
+      "publisher": "Veracode / 2026"
+    },
+    {
+      "title": "METR: Early-2025 AI experienced OS dev study",
+      "url": "https://metr.org/blog/2025-07-10-early-2025-ai-experienced-os-dev-study/",
+      "publisher": "METR / 2025-07"
+    },
+    {
+      "title": "METR: 2026-02-24 uplift update",
+      "url": "https://metr.org/blog/2026-02-24-uplift-update/",
+      "publisher": "METR / 2026-02"
+    },
+    {
+      "title": "Agentic Property-Based Testing: Finding Bugs Across the Python Ecosystem",
+      "url": "https://arxiv.org/abs/2510.09907",
+      "publisher": "arXiv / NeurIPS 2025"
+    },
+    {
+      "title": "PBT-Bench: Benchmarking AI Agents on Property-Based Testing",
+      "url": "https://arxiv.org/abs/2605.15229",
+      "publisher": "arXiv / NeurIPS 2026"
+    },
+    {
+      "title": "Factorio Wiki: Desynchronization",
+      "url": "https://wiki.factorio.com/Desynchronization",
+      "publisher": "Factorio Wiki"
+    },
+    {
+      "title": "Factorio Friday Facts #188 - Bug, Bug, Desync",
+      "url": "https://factorio.com/blog/post/fff-188",
+      "publisher": "Wube / Factorio 官方博客"
+    },
+    {
+      "title": "OpenTTD docs/desync.md",
+      "url": "https://sources.debian.org/src/openttd/15.1-1/docs/desync.md",
+      "publisher": "OpenTTD 源码文档"
+    },
+    {
+      "title": "DistDebug-Bench 新闻转述",
+      "url": "https://emergent.sh/news/distdebug-bench-tests-llm-agents-distributed",
+      "publisher": "emergent.sh（二手）"
+    },
+    {
+      "title": "X4-Infection-Strike docs/编码规则.md、docs/换主与测试方案.md、docs/handoff/2026-11-25~12-13.md、tools/parse_gate.gd、tools/run_gate.py、tools/run_m3_chaos_test.py",
+      "url": "file:///home/user/x4-infection-strike/docs/编码规则.md",
+      "publisher": "开发者本地项目 / 2026-11~12（一手）"
+    }
+  ],
+  "uncertain": [
+    "key_data_points",
+    "godot4_godotsteam_implementation",
+    "monthly_cost_maintenance",
+    "steam_precedents",
+    "dev_weeks_estimate"
+  ]
+}
