@@ -1,0 +1,129 @@
+# 字段定义：Steam 2D 永死遭遇式 PvP 独立游戏联机架构选型评估
+# 说明：所有 item 共用同一套字段。架构路线类 item 按字面填写；
+# 平台基础 / 行业先例 / 工程可行性类 item 填写"该主题对本字段的影响、证据与结论"，
+# 确实无关时写"不适用（原因）"，不要留空。所有字段值用中文。
+
+project_context: |
+  【项目硬前提（不可违背）】
+  - Steam 平台 2D 独立游戏。玩家平时在本地单机探索打怪、成长、推进新地区；离线玩家自动在世界中隐藏。
+  - 进入高风险/危险区域后，会遭遇同时在线的真人玩家并触发 PvP；角色死亡 = 永久消失（Permadeath）。
+  - 防强退：交战中强退（Alt+F4、杀进程、拔网线）的玩家不会凭空消失，原地留"实体影子"继续接受战斗结算，影子被打死仍判永死；
+    同时要照顾真实网络闪断、对端断线、意外故障时的公平性与口碑（避免无辜玩家被误判删档或卡死）。
+  - 鼠标点击移动 + 手动逐步策略（非即时动作射击/格斗，不要毫秒级反应；也不是自走棋）。
+  - 开发者：零编程基础的个人独立开发者，代码主力靠 AI 编写，本人负责玩法拍板、Godot 编辑器组装与真机联调。
+  - 技术栈锁定：Godot 4（最新稳定版）+ GodotSteam。
+  - 对作弊容忍度较高：不做重度反外挂/人工封号运维；但愿意采用几乎不增加复杂度与维护成本的轻量防护，并预留可升级接口。
+  - 第一诉求"终局胜率"＝能按期做完不烂尾 × 上线稳定不因联机 Bug/误删档炸差评 × 上线后几乎不用天天维护；并考虑多年后长尾可玩（不因停服变砖）。
+  【4 组待定维度（3×2×2×3=36 组合）】
+  - 维度A 房间与交战形态：A1 纯 1v1 遭遇 / A2 多人区域房(2–6人)×局部1v1开战(旁人不可乱入) / A3 多人区域房(2–6人)×同图多人混战(围殴、第三方介入、趁乱逃离)
+  - 维度B 进出规则：B1 开局锁房 / B2 动态进出 JIP（随时补人、随时从出口撤离）
+  - 维度C 战斗机制：C1 回合制 RPG（同步出招或轮流）/ C2 小棋盘快节奏战棋（5×5~10×10 走格、卡位封路、边缘逃生格）
+  - 维度D 预算与长尾：D1 严守 $0（不租服务器）/ D2 轻云 ¥35–100/月（含欧美连通性，超预算需给不依赖私服的路径）/ D3 既要官方统一体验，又要好友私房、停服不变砖
+  注意：维度代号（A1/B1/C1/D1…）与下方架构代号（A1–E2）字母重叠，写 JSON 时请用"维度A-1"或"纯1v1"等写法区分。
+  【架构代号词典（来自开发者附件，仅作命名）】
+  A1 状态同步房主(无迁移) / A2 确定性帧同步·回滚 / A3 伪共享·幽灵同屏 / B1 状态房主+云后端 / B2 帧同步+云后端 /
+  D1 帧同步换主 / D2 状态同步房主迁移 / D3 热备影子副本 / D4 分布式权威+玩家协调员 / D5 完全去中心网状 /
+  C1 云协调+客机移动 / C2 全权威专服(策略型/动作型) / C3 社区·玩家自建专服 / E1 异步云共享·异步PvP / E2 大世界分线集群
+  【开发者已有经验（可借鉴）】
+  开发者的另一个项目 X4-Infection-Strike（本地克隆于 /home/user/x4-infection-strike，可只读查阅 net/、docs/技术路线.md、docs/换主与测试方案.md、docs/房间与匹配.md）
+  已用 Godot 4.7.2 + GodotSteam（SteamNetworkingMessages + SDR + Lobby）实现 D2 硬冻结换主 + D4 分权移动，并在本机双开 ENet 与双机 Steam 环境跑通测试。
+
+fields:
+  基本信息:
+    - name: name
+      description: item 名称
+      detail_level: 极简
+    - name: item_type
+      description: 类型：架构路线 / 平台基础 / 行业先例 / 工程可行性
+      detail_level: 极简
+    - name: architecture_codes
+      description: 对应附件全景表代号（A1–E2，可多个；平台/先例/工程类填其主要影响的代号）
+      detail_level: 极简
+    - name: one_line_summary
+      description: 一句话核心结论（≤60 字，针对本项目）
+      detail_level: 简要
+
+  核心事实与机制:
+    - name: core_mechanism
+      description: 工作机制或核心事实详述（架构类：谁算、谁裁决、传什么、谁存档；平台/先例类：核心事实）
+      detail_level: 详细
+    - name: key_data_points
+      description: 关键量化数据（延迟、成本、带宽、人数、CCU、开发周数、翻车率等），每条注明口径、时间与来源类型
+      detail_level: 详细
+    - name: godot4_godotsteam_implementation
+      description: 在 Godot 4 最新稳定版 + GodotSteam 下的实现方式、传输层选型（SteamNetworkingMessages/Sockets、SteamMultiplayerPeer 内置版 vs GDExtension 版、ENet、WebSocket、EOS）、可用 API/插件/节点、关键模块拆分、版本兼容（Godot/GodotSteam/Steamworks SDK）（平台类写能力边界；先例类写可借鉴的实现做法）
+      detail_level: 详细
+    - name: known_limitations_pitfalls
+      description: 已知限制、隐藏坑点、版本问题（附 GitHub issue/论坛/官方文档链接，含未关闭 issue），以及 AI 编码时高频写错的具体点
+      detail_level: 详细
+
+  本项目约束适配:
+    - name: fit_dim_A_room_combat
+      description: 对维度A三种形态（纯1v1 / 多人区域房×局部1v1 / 多人同图混战）分别的适配度（高/中/低）与理由
+      detail_level: 详细
+    - name: fit_dim_B_join_rules
+      description: 对维度B（开局锁房 / 动态进出JIP）分别的适配度与理由
+      detail_level: 简要
+    - name: fit_dim_C_combat_mechanism
+      description: 对维度C（回合制RPG / 小棋盘快节奏战棋）分别的适配度与理由（含同步出招 vs 轮流回合、回合计时的影响）
+      detail_level: 简要
+    - name: fit_dim_D_budget_longtail
+      description: 对维度D（严守$0 / 轻云¥35–100每月含欧美连通 / 官方+私房+停服不变砖）分别的适配度与理由
+      detail_level: 详细
+    - name: force_quit_shadow_handling
+      description: 战中强退留"实体影子"在该路线/该主题下的具体运行逻辑（谁托管影子、影子如何行动、结算如何落账、在哪落账）与漏洞边界
+      detail_level: 详细
+    - name: disconnect_host_leave_fairness
+      description: 真实断线、对端断线、房主离开、双方同时断线时的处理流程与公平性（防误杀删档、防无限卡死、防恶意拔线），可量化的超时/宽限参数
+      detail_level: 详细
+    - name: permadeath_integrity
+      description: 永死防误杀、防回档（本地存档备份/Steam Cloud 回滚/改档）的保障程度；权威存档与死亡账本落在哪（本地/Steam Cloud/对端签名回执/云账本）、身份如何校验（如 Steam Auth Session Ticket）、漏洞边界
+      detail_level: 详细
+    - name: anti_cheat_light_and_upgrade_path
+      description: 几乎零维护的轻量防作弊手段（具体做法）与未来平滑升级到更强防作弊的接口/路径
+      detail_level: 简要
+
+  工程与运营评估:
+    - name: engineering_difficulty
+      description: 工程实现难度 1–5 分（5 最难）+ 打分理由（以零基础+AI 编码为前提）
+      detail_level: 简要
+    - name: ai_coding_confidence
+      description: AI 编码把握度 1–5 分（5 最有把握）+ 理由与 AI 高频写错点
+      detail_level: 简要
+    - name: network_cn_stability
+      description: 网络与中国大陆直连/跨洲（中↔欧美）稳定度 1–5 分（5 最稳）+ 理由与实测/文献数据
+      detail_level: 简要
+    - name: dev_weeks_estimate
+      description: 网络模块（不含玩法内容）预估开发周数区间（零基础+AI，含测试联调），并说明假设
+      detail_level: 简要
+    - name: monthly_cost_maintenance
+      description: 月度成本（人民币/美元，注明档位与区域）与日常维护负担（每周需人工处理什么）、隐藏运维代价
+      detail_level: 详细
+    - name: compliance_risks
+      description: 合规与平台风险（大陆机房 ICP 备案/网络游戏版号、玩家数据隐私 GDPR/个保法、Steam 政策、停服法规动向如 Stop Killing Games），无关时写"低/不适用"
+      detail_level: 简要
+    - name: longtail_shutdown_resilience
+      description: 发售多年后的长尾可玩性与停服/停租变砖风险、可行的退路（如发布专服程序、P2P 回退、离线模式）
+      detail_level: 简要
+    - name: testing_acceptance_points
+      description: 本机双开/双机/弱网（clumsy 等）测试验收要点与通过红线；零基础开发者不读代码也能验收的手段（脚本、日志横幅、哈希对账、断线注入）
+      detail_level: 简要
+    - name: sweet_spot
+      description: 甜点区：在什么需求组合下最优
+      detail_level: 简要
+    - name: collapse_redlines
+      description: 崩盘红线：跨过哪个需求阈值（人数、JIP、混战、预算、在线人数等）就急剧恶化
+      detail_level: 简要
+
+  先例与来源:
+    - name: steam_precedents
+      description: 真实 Steam 商业/独立游戏先例（名称、引擎、做法、结果/口碑、年份），优先 2D/回合制/永死/入侵/遭遇式
+      detail_level: 详细
+    - name: lessons_for_this_project
+      description: 对本项目的启示与建议（明确标注为判断/推断）
+      detail_level: 详细
+    - name: sources
+      description: 来源列表，每条含标题、URL、发布方/日期；优先官方文档、GitHub issue、开发者博客/postmortem、一手公告
+      detail_level: 详细
+
+uncertain: []
