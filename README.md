@@ -1,4 +1,4 @@
-# Deep Research Skill for Claude Code / OpenCode / Codex
+# Deep Research Skill for Claude Code / OpenCode / Codex / Antigravity
 
 [English](README.md) | [中文](README.zh.md)
 
@@ -103,6 +103,14 @@ default_mode_request_user_input = true
 [agents.web_researcher]
 description = "Use this agent when you need to research information on the internet, particularly for debugging issues, finding solutions to technical problems, or gathering comprehensive information from multiple sources. This agent excels at finding relevant discussions. Use when you need creative search strategies, thorough investigation, or compilation of findings from multiple sources."
 config_file = "agents/web-researcher.toml"
+```
+
+### Google Antigravity
+A port of the Chinese skills lives in [`antigravity/`](antigravity/README.md). Models are not hard-coded: the skills ask which model to use for the strong and fast tiers at run time.
+```bash
+python3 -m pip install pyyaml
+bash antigravity/install.sh                       # global: ~/.gemini/config/{skills,agents}
+bash antigravity/install.sh --workspace <project> # one project: <project>/.agents/{skills,agents}
 ```
 
 ## Commands

@@ -5,7 +5,7 @@
 ## 1. master 只放工具，产物永不进 master
 
 master（及任何会合并回 master 的分支）只包含工具本身：
-`skills/`、`agents/`、`agents-codex/`、`scripts/`、`tests/`、`.claude/`（云端会话启动钩子与项目级 agent 注册）、`README*`、`LICENSE`、本文件。
+`skills/`、`agents/`、`agents-codex/`、`antigravity/`（Google Antigravity 版：skills + 子 agent + 安装脚本）、`scripts/`、`tests/`、`.claude/`（云端会话启动钩子与项目级 agent 注册）、`README*`、`LICENSE`、本文件。
 
 **调研产物一律不进 master。** 原因：git 历史永久保留文件字节，"提交后再删"并不能瘦身，只会让工具仓无限膨胀。`.gitignore` 已挡掉产物文件，防止误提交。
 
@@ -69,3 +69,8 @@ master（及任何会合并回 master 的分支）只包含工具本身：
 - `.claude/settings.json` 注册了 `.claude/hooks/session-start.sh`：**仅在云端会话**（`CLAUDE_CODE_REMOTE=true`）启动时，把 `skills/research-zh/*` 装进 `~/.claude/skills/`、把 `agents/web-search-agent.md`、`agents/web-search-agent-deep.md` 与 `agents/web-search-modules/` 装进 `~/.claude/agents/`，并确保 `pyyaml` 可用。幂等、同步执行。要英文版 skills 就在环境变量里设 `RESEARCH_SKILLS_LANG=en`。
 - 项目级 `.claude/agents/web-search-agent.md` 与 `.claude/agents/web-search-agent-deep.md` 让这两个子 agent 类型在会话开局即注册。**它们必须与 `agents/` 下同名文件保持逐字一致**，且两个 agent 的正文（方法论）也必须一致、只差 frontmatter（effort/model/description）——改 agent 时几处一起改（`tests/test_session_start_hook.sh` 会检查）。
 - 若仍遇到 agent 类型未注册，按 `research-deep` Step 3 的"agent 类型兜底"用 `general-purpose` 派发。
+
+## 8. Antigravity 版（`antigravity/`）
+
+- 由中文版移植：模型不写死，子 agent 分"强/快"两档，具体模型运行时问用户（记在 outline 的 `execution.models`）；两个 agent 定义固定 `model: inherit`。
+- 改 `skills/research-zh/` 或 `agents/` 时同步改 `antigravity/`：`validate_json.py` 与 `web-search-modules/*.md` 必须逐字一致，deep agent 正文 = 基础 agent 正文 + "Deep-Judgment Requirements" 段（`tests/test_antigravity_bundle.sh` 检查）。
