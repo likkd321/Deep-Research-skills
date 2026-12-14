@@ -72,7 +72,10 @@ items:
       战争迷雾信息泄露（P2P 全量数据可被读内存）、Cheat Engine/内存修改与 gdsdecomp 反编译对 Godot 游戏的现实威胁、PCK 加密的作用与局限；
       永死防回档：本地存档备份回滚（save scumming）、Steam Cloud 冲突与回滚、改档，以及用对端签名"死亡回执"、轻云账本、Steam 后端服务
       （Inventory/Stats/Leaderboards/Remote Storage）做落账的可行性与漏洞；Steam Auth Session Ticket 身份校验与 SteamID 绑定账本；
-      离线成长存档（Steam Cloud）与云端/对端账本冲突时谁说了算；单机成长数据被改后带入 PvP 的防护手段（属性合法性校验、成长曲线上限）。
+      离线成长存档（Steam Cloud）与云端/对端账本冲突时谁说了算；单机成长数据被改后带入 PvP 的防护手段（属性合法性校验、成长曲线上限）；
+      专项核实 $0 "借用 Steam 基础设施做墓碑账本"的可行性：如由击杀方向 Steam Leaderboard（FindOrCreateLeaderboard 动态建榜、每游戏榜单数量上限、
+      条目附 details/UGC）写入"某角色ID已阵亡"、其他玩家进 PvP 前查询该角色ID是否已登记死亡；Steam Stats 的"仅游戏服务器可写"属性、
+      GodotSteam Server 匿名登录能否在玩家机上充当可信写入方；这些方案的速率限制、被滥用（恶意登记他人死亡）的风险与缓解。
 
   # ───────── 架构路线候选 ─────────
   - name: A1房主权威P2P直连无换主路线
