@@ -1,0 +1,152 @@
+{
+  "name": "Godot4与GodotSteam联机底层能力与限制",
+  "item_type": "平台基础",
+  "architecture_codes": "A1, A3, B1, D1, D2, D4, C1, C2, C3（主要影响全部走 Godot+GodotSteam 的路线）",
+  "one_line_summary": "Godot 4.7.2 高层 API 足以支撑回合制小房间，但 SteamMultiplayerPeer 有未修复的 peer 1 冒充漏洞与生命周期坑，建议自写薄封装并由房主做权威校验。",
+  "core_mechanism": "【Godot 版本】官方站点显示 4.7 稳定版于 2026-06-18 发布（仅一个第三方来源给出日期，[不确定]），随后有 4.7.1 与 4.7.2（约 2026-08-18）；截至 2026-12 最新稳定为 4.7.2；4.8 在 GodotSteam 发布页已有预发行变体。高层多人 API：MultiplayerAPI + @rpc(authority/any_peer, reliable/unreliable/unreliable_ordered, channel) + MultiplayerSpawner/MultiplayerSynchronizer；传输层可换 ENet/WebSocket/WebRTC 或自定义 MultiplayerPeerExtension。服务器固定 peer_id=1，其余为随机正整数。回合制/战棋 2–6 人场景只需可靠 RPC，带宽极低，Synchronizer 可以不用，手写“指令上行、状态快照下行”更可控。无头/专服：Godot 支持 --headless 与 Dedicated Server 导出模板（导出时剥离渲染资源）。【GodotSteam】Lobby 提供匹配元数据（setLobbyData 键值、过滤查询、最多 250 人，建议用 member 数据）；SteamNetworkingMessages 为无连接式（按 SteamID 直接发包，自动建会话，走 SDR 中继/NAT 穿透）；SteamNetworkingSockets 为连接式；PingLocation 可估算对端延迟（getLocalPingLocation/estimatePingTimeBetweenTwoLocations）。SteamMultiplayerPeer 把 Sockets 封装成 MultiplayerPeer，使 @rpc 直接可用，已并入 GodotSteam 主库（4.17 起，2025-12），旧独立 addon godotsteam/multiplayerpeer 已退役。GodotSteam Server（Steam Game Server API）可做专服登录（logOnAnonymous）与 SteamNetworkingSockets 监听，理论支持 SDR（需 Valve 的 SDR 专服配置，社区资料少，[不确定]）。【Steam 存储类】Steam Cloud/Remote Storage：用户文件云同步，同一账号多设备，冲突时让玩家选，无防篡改签名；Steam Stats/Achievements/Leaderboards：客户端可写（除非在 Steamworks 后台设为 server-only 并用 Web API/GameServer 写），可作为免费的粗略账本但不防篡改；Steam Inventory Service：可由服务端（Web API）发放/消耗，加密校验较强，但需要定义 item schema 与 Steamworks 配置，对 permadeath 账本是可行但偏重的选项。【EOS】Epic Online Services 免费提供 P2P 中继、大厅、会话、Auth，Godot 有社区插件（如 EOSG、godot-eos），成熟度和文档不如 GodotSteam；仅在需要跨平台或 Steam 外备选时考虑。",
+  "key_data_points": "1) Godot 最新稳定 4.7.2（2026-08，gamedev.net/官方 maintenance release 页）；4.7 发布日期 2026-06-18 [不确定，单一来源]。2) GodotSteam 最新 v4.24（2026-11-08）与 v4.24-gde（2026-11-07），Steamworks SDK 1.65，Godot 4.4+ 的 GDExtension 版；非 GDExtension 版有 4.7.2/4.5.2/4.8 变体（Codeberg releases 页，官方一手）。3) GodotSteam 主仓已迁至 Codeberg；GitHub 页面疑似停更（[不确定]）。4) Codeberg 当前 18 个未关闭 issue（2026-11-22 抓取），含 #894、#855、#908、#922、#851。5) 安全：oss-sec 2026-11-04 披露 GodotSteam v4.17–v4.23.2 的 peer ID 1 冒充问题，截至披露日无补丁、报告 2026-10-21 起无回复（oss-sec，一手披露；厂商回应未知）。6) oss-sec 2026-10-27 披露 Godot 4.0.0–4.7.2 MultiplayerSpawner 的 on_spawn_receive 边界检查整数溢出，可被有 spawn 权限的对端远程崩溃客户端（Godot issue #121640），截至披露无补丁。7) expressobits 版 steam-multiplayer-peer：README/资产库称不支持多 channel、不兼容 mesh（二手搜索摘要，需核对）。8) 回合制消息量：每回合指令约 10–100 字节，2–6 人 <1 KB/s（本人估算，未实测）。",
+  "godot4_godotsteam_implementation": "【传输层选型对比】(a) GodotSteam 内置 SteamMultiplayerPeer：@rpc 开箱即用，和 Lobby 配合最省事；缺点是 peer 1 固定、换主不友好、有生命周期 bug 和未修复的 ID 1 冒充漏洞；适合 A1（房主不换）、2–6 人。(b) expressobits GDExtension 版：基于 Sockets，不依赖 Lobby，但无多 channel、不支持 mesh，维护节奏弱于主库，[不确定] 是否追上 Godot 4.7/Steamworks 1.65。(c) 直接用 SteamNetworkingMessages/Sockets 自写协议：对 D2 换主、D4 分权最灵活，开发者已有 X4-Infection-Strike 经验（Godot 4.7.2 + SNMessages + SDR + Lobby）；缺点是要自写可靠性、序列号、校验，AI 编码量大；但回合制消息少，可以做成“JSON/PackedByteArray 命令 + 房主校验”的薄层，避开 RPC 和 Spawner。(d) ENet：本机双开测试用，局域网/公网需要端口映射，无法在 Steam 上直接穿透，不应作为发布主路径。(e) WebSocket/WebRTC：WebRTC 需要信令服务器，违背 $0 前提；WebSocket 需要服务器。(f) EOS：见上。推荐：用抽象接口 Transport（send_to/broadcast/on_message），后端先实现 ENet（测试）和 SteamNetworkingMessages（正式），RPC 仅限薄封装。【版本兼容矩阵（截至 2026-12）】Godot 4.7.2 ↔ GodotSteam v4.23.2/4.24 非 GDE 版（需匹配编译好的引擎模板）；Godot 4.4+ ↔ GodotSteam GDExtension v4.24-gde（推荐新项目用，不用自编译引擎）；Steamworks SDK 1.65 随 GodotSteam 发布内置。升级风险：GDExtension 版与 Godot 次版本通常兼容，但 4.6 上 godotsteam_server 报告 create_host 静默失败（Godot 论坛 2026-04-11，无官方回复）；Android ARM64 更新暂停（与本项目无关）。【专服】GodotSteam Server 有独立 GDExtension（4.4+），可 serverInitEx + logOnAnonymous，配 SteamMultiplayerPeer.create_host 做专服；但 4.6 上已有静默失败报告，需要实测或绕过去直接用 Sockets API。【存档/账本】Steam Cloud 存 JSON；Stats/Leaderboards 可存死亡计数；Inventory 防篡改较强但繁琐。 【补深】SDR 专服（官方 steamdatagramrelay 文档）：服务器用 ISteamNetworkingSockets::CreateHostedDedicatedServerListenSocket（客户端用 ConnectToHostedDedicatedServer）；客户端需要由游戏协调服务（game coordinator）签发的 relay ticket，只有位于 Valve 已知数据中心的服务器才可用无票据监听；自托管服务器需自行向 Valve 提交公钥、离线生成各数据中心证书并通过环境变量 SDR_CERT、SDR_PRIVATE_KEY、SDR_NETWORK_CONFIG、SDR_LISTEN_PORT、SDR_IP、SDR_POPID 注入，且必须能接收不请自来的入站流量；自托管/非 Valve 机房也可用 P2P API，但中继路径可能比直连更慢。FakeIP 不可 ping 且不支持票据认证。因此个人开发者想让自租 VPS 走 SDR 非常重，推荐专服直接用公网 IP 的 GameNetworkingSockets/SNSockets 而不依赖 SDR。GodotSteam Server 是否暴露 CreateHostedDedicatedServerListenSocket / 证书 / FakeIP 接口：godotsteam.com 文档对抓取返回 403，未核实 [不确定]。EOS：官方站称 Easy Anti-Cheat 与 EOS 集成且免费（Epic 2021 公告）；EOSG（3ddelano/epic-online-services-godot）要求 Godot 4.2+（Android 4.5+），EOS SDK 1.20.1.2，功能含 Lobby、Sessions、P2P、PlayerDataStorage、TitleStorage、Stats、Leaderboards、AntiCheatClient/Server，但页面未提 4.6/4.7 支持与维护状态 [不确定]；EOS 在中国大陆可达性与 P2P 中继配额未找到官方资料 [不确定]。expressobits/steam-multiplayer-peer：页面版本 0.2.3，明确“暂无 channel 支持”（issue #2 结论为 socket 系统限制）；2025-12 作者声明已暂停开发并推荐用 GodotSteam——因此不建议选用（此前“可能追上 Godot 4.7”的疑问现已基本否定）。mesh 支持文档未提及。",
+  "known_limitations_pitfalls": "1) SteamMultiplayerPeer 服务器固定 peer 1，无法在对象不重建的情况下换主（官方与社区共识；需新建 peer 并重连，与 D2 换主冲突）。2) 【未关闭】Codeberg #894（2026-07-29，v4.20.1/Godot 4.7）：close() 并置空 peer 后新建 SteamMultiplayerPeer，create_host/client 返回 ERR_CANT_CREATE(20)，旧 peer 引用计数不归零、Steam 回调仍在、仍声称 peer 1 并污染房主同步（\"Ignoring sync data from non-authority\"）。4.22.1 未完全修；PR #919（2026-10-08 合入 godot4 分支，是否已在 v4.24 发布版内 [不确定]）在 _close() 注销回调。临时办法：每次先 close()、避免同时存在两个 peer、保证只调用一次 createLobby、一局一进程式重启场景。3) 【未关闭】#908：get_peer_id_for_steam_id / get_steamid_for_peer_id 在客户端对客户端之间不可用。4) 【未关闭】#855：Lobby 与 Peer 生命周期不直观，需要自己封装状态机。5) 【未关闭】#922 relay_network_status 信号不触发（需自行轮询 getRelayNetworkStatus）；#851 FakeIP 问题；#927 回调改手动分发讨论。6) 用户任务提到的“disconnect_peer 崩溃”“close() 后无法加入其他 Lobby”：#894 对应后者；disconnect_peer 崩溃我未找到明确的开放 issue，[不确定]。7) 安全（重要）：GodotSteam v4.17–v4.23.2 与旧 multiplayerpeer v4.11–v4.16.2 对 peer ID 不验证，任何同房玩家可声称 ID 1 冒充服务器，在房主上触发 authority 门控 RPC（作者在 Godot 4.7.2 / GodotSteam 4.23.2 房主上演示伪造 grant_gold）；客户端侧也可能被冒充（未测）。未补丁，CVE 待分配。对策：不要相信 RPC 里的发送者自称，RPC 不加 authority 之外的特权，房主只接受自己 Lobby owner 的 SteamID 校验后的消息，或不用 SteamMultiplayerPeer 而用 SNMessages（天然带 SteamID 发送者）。8) Godot MultiplayerSpawner on_spawn_receive 整数溢出可使客户端被有 spawn 权限的对端崩溃（Godot #121640，4.0–4.7.2 全受影响，未补丁）：永远不要用 Spawner，自己用 RPC 创建节点。9) bytes_to_var / var_to_bytes 的 with_objects 变体可反序列化对象并执行脚本，官方文档明确警告不要对不可信数据使用；包括 RPC 的对象参数和自写协议里的 bytes_to_var_with_objects。永远用 bytes_to_var（默认不解码对象）或 JSON。10) WEBFISHING 类 P2P 漏洞：社区文章提到其联网实现有漏洞允许大厅外者发送服务器命令，Steam 社区讨论中有人反复加入私有大厅并崩溃，但缺乏一手技术披露，[不确定]；教训是 Lobby 必须设置 invite-only/成员白名单，并在应用层校验 SteamID。11) GDScript 不是加密保护：gdsdecomp 可恢复 .pck 的脚本，作弊者能读到协议和密钥，客户端内置任何签名密钥都等于公开；影响是防作弊只能靠房主权威与双边校验，不要依赖隐藏。可选 PCK 加密只能提高门槛。12) AI 常见错误：把 @rpc 默认 authority 当作 any_peer；在 _ready 里用 multiplayer.get_unique_id() 时 peer 尚未设置；使用 SteamMultiplayerPeer 时把 Steam ID 当 peer ID 用；回调函数名随 GodotSteam 版本改名（snake_case vs camelCase 迁移）；忘记 Steam.run_callbacks() 每帧调用；在 close 之后继续持有 peer 引用。 【补深】#894 的修复 PR #919 于 2026-10-08 合入 godot4 分支（Codeberg PR 页面核实），而 v4.23.2（2026-10-20）和 v4.24（2026-11-08）均晚于合入日，所以大概率已包含，但发布页无变更说明、changelog 页抓取 403，未能逐条确认 [不确定]；建议升级后用“连续 20 次建房/离开/再建房”回归测试。SteamNetworkingMessages 会话：官方称会话空闲“几分钟”后自动超时且不触发任何回调，只能通过查询会话状态发现；CloseSessionWithUser 可立即释放；之后再发送会返回 k_EResultNoConnection，除非使用 k_nSteamNetworkingSend_AutoRestartBrokenSession。Messages 建立在 Sockets 之上，官方建议需要更好失败处理时直接用 Sockets。k_ESteamNetworkingConfig_TimeoutInitial/TimeoutConnected 在公开头文件中只给出含义（毫秒），默认数值未在文档/头文件注释中给出，我未核实（凭记忆约 10 秒/5 秒，不可采信）[不确定]。设计断线宽限期时应自行用应用层心跳（例如每 2 秒一次、8 秒无响应判断掉线）而不是依赖底层超时。",
+  "fit_dim_A_room_combat": "纯1v1：高（Lobby 两人，SNMessages 直连，最简）。多人区域房×局部1v1：中高（2–6 人量级对 Sockets 无压力，难点在应用层的“局部战斗仲裁/旁观权限”，与传输层无关）。多人同图混战：中（回合制低带宽可行，但换主/权威与冲突裁决复杂，peer 1 冒充漏洞放大风险）。",
+  "fit_dim_B_join_rules": "开局锁房：高，Lobby 锁定（setLobbyJoinable(false)）即可。动态进出 JIP：中，Lobby 可随时加入，但需要自己做状态快照下发；SteamMultiplayerPeer 的 peer 注册与 Spawner 同步在 JIP 下有已知坑，建议自写快照。",
+  "fit_dim_C_combat_mechanism": "回合制 RPG：高，消息稀疏，延迟不敏感，可用可靠通道，回合计时以房主本地时钟为准。小棋盘快节奏战棋：中高，网络本身无压力，难点是计时与断线判负；同步出招需要“提交-揭示”（commit-reveal）防偷看，Godot 层面无内置支持，需要自写。",
+  "fit_dim_D_budget_longtail": "严守$0：高，Steam Lobby + SDR 中继 + Steam Cloud 全免费，无需服务器；风险在于房主制下无权威存档。轻云¥35–100/月：中，GodotSteam Server 可跑专服（Linux headless），但需要 Steam Game Server 登录和 SDR 配置，官方文档偏少，且 4.6 上 create_host 静默失败；中国大陆到欧美延迟需实测。官方+私房+停服不变砖：中，P2P/房主制天然不变砖，专服可作为可选项；但 Steamworks 依赖意味着 Steam 关闭服务时无法联机（概率极低）。",
+  "force_quit_shadow_handling": "传输层不提供影子；需应用层实现。典型做法：房主（或对手端）在检测到 SNMessages 会话关闭/心跳超时后，将离线方角色标记为“影子”，由房主 AI 托管（默认防御/待机）并继续结算；结果写入对手侧与房主侧的本地死亡回执，并通过 Steam Cloud 同步。漏洞边界：房主本人强退时无人托管，需要换主或判定规则；SteamMultiplayerPeer 不能换主（peer 1 固定），所以影子托管要用 SNMessages 自行实现，或把回合状态在每回合结束后广播为带序号的快照以便他人接管。恶意拔线与网络闪断在传输层无法区分，需要宽限期。",
+  "disconnect_host_leave_fairness": "Steam Networking Sockets 有连接超时（默认约 10 秒无响应判断断线，可通过配置项调整，具体数值 [不确定]）；SNMessages 在会话关闭时发回调 session_failed/session_request。建议参数：回合制 UI 层 30–60 秒回合计时 + 断线后 60–120 秒重连宽限（本人建议，非官方）；双方同时断线时判“无结果/回档到回合起点”，避免双死。房主离开：Lobby 会自动转移 owner（Steam 通知 lobby_chat_update / lobby_data_update），但 SteamMultiplayerPeer 的 peer 1 不转移，所以房主离开等于会话终止，需要游戏层做快照恢复。#894 表明重新建房失败，故强退后重连需要重启 peer 或进程。 【补深】底层超时默认值未能从官方文档核实，建议通过 SetConfigValue 显式设置 TimeoutInitial/TimeoutConnected 并用应用层心跳；Messages 空闲会话会静默超时，回合制玩家长时间思考时需要保活消息（例如每 15–30 秒一次）。",
+  "permadeath_integrity": "Steam Cloud 是文件同步，无签名；玩家可在 Steam 外编辑本地存档或回滚云存档，客户端可信度低。账本选项：(1) 本地+Cloud 双备份，对手出示“对端签名回执”（玩家私钥放在客户端，gdsdecomp 可提取，所以只能作为防误删的完整性校验，不能防恶意）；(2) Steam Stats/Leaderboards 作为死亡计数（若设为仅服务器可写需 Web API，客户端可写则可被篡改）；(3) Steam Inventory 由服务器端 Web API 发放/消耗物品作为角色槽位，防篡改最强但需要 Steamworks 配置与一台后端；(4) 身份校验用 Steam Auth Session Ticket（GodotSteam getAuthSessionTicket / beginAuthSession），可验证对方确实持有该 SteamID，防冒充（对应 peer 1 冒充漏洞的缓解）。[不确定] 免费防篡改账本在无服务器时无法完全做到。 【补深（Steamworks 官方文档 partner.steamgames.com/doc/features/achievements、leaderboards、inventory、cloud，2026-12 核实）】1) 统计 Set By：Client（默认，客户端可改）/GS（仅游戏服务器可写，客户端不可）/Official GS（仅你在 Steamworks 登记 IP 段的服务器可写，防玩家自建服务器伪装）。游戏服务器只能写“当前连接在该服务器上的玩家”的统计，玩家离开后只有短暂宽限期，之后拒绝写入——所以“击杀方写受害者墓碑”无法用 GS 统计实现（受害者可能已不在线），且 GS 统计需要真实服务器，纯 P2P 做不到。GodotSteam Server 匿名登录能否写 GS 统计：文档只说明需要服务器身份，未找到明确结论 [不确定]。2) Leaderboards：每游戏最多 10000 个榜；每玩家每榜仅一条；条目含 int32 分数 + 最多 64 个 int32 的 details（k_cLeaderboardDetailsMax，官方页称“up to 64 int32s”）；上传限制 10 次/10 分钟且同时仅一个未完成请求；上传方式 KeepBest 或 ForceUpdate（强制覆盖，details 也被替换）；Writes 设为 Trusted 时客户端不能写，只能经 Web API SetLeaderboardScore（需要 publisher key 与后端，不是 $0 纯客户端）；文档未描述玩家删除条目。FindOrCreateLeaderboard 客户端可动态创建，但官方建议在后台预定义，且已存在时忽略排序参数；Reads 设为 Friends 只读好友。关键结论：Leaderboard 每玩家每榜只有一条且由本人客户端上传，击杀方无法往受害者名下写条目；但可以建“每个击杀者一个条目 + details 存最近若干受害者 ID 哈希”，受害者无法删除他人的条目，击杀方自己也可以改自己的条目（ForceUpdate），故只防受害者抹除、不防击杀方伪造。3) Inventory：官方明确客户端不可信，不能由客户端发放指定物品，只能 TriggerItemDrop（按 Steam 记录的游戏时长掉落）；显式发放/消耗需受信服务器用 Web API（IInventoryService + privileged publisher key）；因此“客户端写墓碑物品”不可行。4) Steam Cloud：文档未写冲突处理细节与回滚机制；只说明启动前/退出后同步、每用户每游戏配额、单次 FileWrite ≤100MB；用户可关闭同步，本地文件可直接修改，无校验——玩家可本地回滚存档。5) 统计另提供 Increment Only / Max Change / Min/Max 约束，可限制篡改幅度。【结论】纯 $0、无自有服务器的组合下，没有官方支持的“击杀方写墓碑、受害者无法抹除”的防篡改账本：最接近的是（a）每个玩家在自己的 Leaderboard 条目里记录自己的击杀日志（受害者无法删，但击杀方可伪造/删除自己的），（b）对战双方各自保存对方签名的战斗回执作为交叉校验（签名密钥在客户端，gdsdecomp 可提取，只防误删）；要真正防篡改必须加一台可信后端（Web API 写 Trusted 榜或 Inventory），不再是 $0。",
+  "anti_cheat_light_and_upgrade_path": "轻量：房主权威校验所有指令（合法移动/伤害/射程）、双方各自计算并比较状态哈希、使用 bytes_to_var 默认模式或 JSON 解析、Lobby 设置 invite-only、Auth Session Ticket 验证身份、不信任任何 RPC 自报身份。升级路径：把 Transport 抽象，之后可换为 GodotSteam Server 专服权威（C2），并把存档校验迁到 Steam Inventory 或云后端。",
+  "engineering_difficulty": "3/5。传输层本身简单，但 SteamMultiplayerPeer 的生命周期坑、安全加固与断线/影子逻辑需要精细处理；自写 SNMessages 封装对零基础偏高（4/5），AI 辅助可降低。",
+  "ai_coding_confidence": "3/5。AI 对 Godot 高层多人 API 把握较高，但对 GodotSteam 的 API 名称（版本间 camelCase/snake_case、回调信号）与 SteamMultiplayerPeer 新 bug 很容易写错；高频错误见 known_limitations 第 12 条。",
+  "network_cn_stability": "3/5。SDR 中继在中国大陆有节点（上海/广州等，具体可用性 [不确定]），Steam 中国区连接 Steam 服务本身在大陆可用，但跨洲中↔欧美延迟与丢包较大；回合制对延迟不敏感，影响有限。需要用 PingLocation 与 clumsy 实测。",
+  "dev_weeks_estimate": "房主制（A1）+ SNMessages 薄封装 + Lobby + 断线影子：约 4–8 周（零基础+AI+联调）；若采用 SteamMultiplayerPeer + RPC：约 3–5 周，但返工风险（#894 与 peer 1 问题）更高。假设：已有 X4-Infection-Strike 可复用的 net/ 代码，且不含云后端。",
+  "monthly_cost_maintenance": "$0（仅 Steam 免费服务与 Steam Cloud）。专服版约 ¥35–100/月（小型 Linux VPS，区域依选择）。维护：每次 Godot/GodotSteam 升级需要回归测试；关注 Codeberg issue 与 oss-sec 安全公告；上线后每周约 0–1 小时（看崩溃日志与 Steam 讨论）。",
+  "compliance_risks": "低到中。若使用大陆服务器需 ICP 备案；联网游戏在中国大陆发行需版号（但 Steam 全球区无此要求，实际发行范围 [不确定]）；使用 Steam Auth 与 Cloud 时玩家 SteamID 属个人数据，GDPR 要求隐私声明；Steam 政策不禁止 P2P。Stop Killing Games 等动向倾向要求停服后可用，P2P/房主制天然友好。",
+  "longtail_shutdown_resilience": "P2P/房主制（SNMessages/SDR）不依赖私服，Steam 在则可联机；主要风险是 GodotSteam/Steamworks SDK 升级断层与 SDR 本身；退路：保留 ENet 直连/局域网作为回退，发布专服程序（Godot headless）供社区自建。 补充：expressobits 版已暂停开发，不宜作为长期依赖。",
+  "testing_acceptance_points": "本机双开用 ENet 后端测试；双机用 Steam（两个账号）。验收：1) 每回合双方状态哈希一致；2) 断线注入（拔网线/杀进程/clumsy 丢包 10%、延迟 300ms）触发影子并正确结算；3) 连续 20 次 创建/离开/再创建 Lobby 不报 ERR_CANT_CREATE（针对 #894）；4) 伪造 peer ID 1 攻击测试（用第二个客户端发送伪造 RPC，应被拒绝）；5) 日志横幅显示 SteamID、peer、回合号。红线：任何一次误判永死或卡死均不通过。",
+  "sweet_spot": "2–6 人、回合制、低带宽、免费、无需服务器；房主制 + SNMessages + 本地/Cloud 存档 + 重要事件双边哈希对账。",
+  "collapse_redlines": "需要强防作弊（永死账本可信）、需要房主换主、需要 JIP 大量并发、或需要专服在欧美/中国同时低延迟且 $0；此时 SteamMultiplayerPeer 的限制与无后端账本会变成瓶颈。",
+  "steam_precedents": "WEBFISHING（Godot，2024，Steam P2P 大厅，大受欢迎，曾有大厅被恶意加入/崩溃和命令注入问题的讨论，[不确定] 具体技术细节）；Brotato、Cassette Beasts（Godot，无联网或本地）等说明 Godot 商用可行；X4-Infection-Strike（开发者自有项目，Godot 4.7.2 + SNMessages + SDR，换主测试通过）。永死+PvP 的 Godot 先例我未找到，[不确定]。",
+  "lessons_for_this_project": "（判断/推断）1) 不要把 SteamMultiplayerPeer 当作核心依赖，至少把传输抽象出来；2) 禁用 MultiplayerSpawner；3) 所有 RPC 参数只用基本类型，不用 with_objects；4) 房主身份用 Lobby owner + Auth Ticket 校验，不信 peer id；5) 每次升级 GodotSteam 前读 Codeberg 变更日志；6) 永死账本在 $0 方案下只能做到“防误删、不防恶意”，需要如实告知玩家。",
+  "sources": [
+    {
+      "title": "GodotSteam releases (Codeberg)",
+      "url": "https://codeberg.org/godotsteam/godotsteam/releases",
+      "publisher": "GodotSteam / 2026-11-08 最新 v4.24"
+    },
+    {
+      "title": "GodotSteam issues (Codeberg)",
+      "url": "https://codeberg.org/godotsteam/godotsteam/issues",
+      "publisher": "GodotSteam / 抓取于 2026-12"
+    },
+    {
+      "title": "Issue #894 新建 SteamMultiplayerPeer 无法建房",
+      "url": "https://codeberg.org/godotsteam/godotsteam/issues/894",
+      "publisher": "GodotSteam / 2026-07-29"
+    },
+    {
+      "title": "create_host with godotsteam_server fails silently",
+      "url": "https://forum.godotengine.org/t/create-host-with-godotsteam-server-fails-silently/137023",
+      "publisher": "Godot Forum / 2026-04-11"
+    },
+    {
+      "title": "oss-sec: GodotSteam peer ID 1 impersonation",
+      "url": "https://seclists.org/oss-sec/2026/q4/518",
+      "publisher": "oss-security / 2026-11-04"
+    },
+    {
+      "title": "oss-sec: Godot spawn packet DoS",
+      "url": "https://seclists.org/oss-sec/2026/q4/405",
+      "publisher": "oss-security / 2026-10-27"
+    },
+    {
+      "title": "Godot 4.7.2 maintenance release",
+      "url": "https://godotengine.org/article/maintenance-release-godot-4-7-2/",
+      "publisher": "Godot Engine / 2026-08"
+    },
+    {
+      "title": "Godot 4.7 stable release date review",
+      "url": "https://ziva.sh/blogs/godot-4-7",
+      "publisher": "Ziva / 2026"
+    },
+    {
+      "title": "Binary serialization API (bytes_to_var 警告)",
+      "url": "https://docs.godotengine.org/en/latest/tutorials/misc/binary_serialization_api.html",
+      "publisher": "Godot 官方文档"
+    },
+    {
+      "title": "expressobits steam-multiplayer-peer",
+      "url": "https://github.com/expressobits/steam-multiplayer-peer",
+      "publisher": "expressobits / GitHub"
+    },
+    {
+      "title": "The Problem With Trust (WEBFISHING 网络问题)",
+      "url": "https://lostrabbitdigital.pages.dev/blog/reeltalk-multiplayer-security-godot.html",
+      "publisher": "Lost Rabbit Digital / 博客，二手"
+    },
+    {
+      "title": "Steamworks: Stats and Achievements",
+      "url": "https://partner.steamgames.com/doc/features/achievements",
+      "publisher": "Valve 官方文档"
+    },
+    {
+      "title": "Steamworks: Leaderboards",
+      "url": "https://partner.steamgames.com/doc/features/leaderboards",
+      "publisher": "Valve 官方文档"
+    },
+    {
+      "title": "Steamworks: ISteamUserStats",
+      "url": "https://partner.steamgames.com/doc/api/ISteamUserStats",
+      "publisher": "Valve 官方文档"
+    },
+    {
+      "title": "Steamworks: Inventory Service",
+      "url": "https://partner.steamgames.com/doc/features/inventory",
+      "publisher": "Valve 官方文档"
+    },
+    {
+      "title": "Steamworks: Steam Cloud",
+      "url": "https://partner.steamgames.com/doc/features/cloud",
+      "publisher": "Valve 官方文档"
+    },
+    {
+      "title": "Steamworks: Steam Datagram Relay",
+      "url": "https://partner.steamgames.com/doc/features/multiplayer/steamdatagramrelay",
+      "publisher": "Valve 官方文档"
+    },
+    {
+      "title": "Steamworks: ISteamNetworkingMessages",
+      "url": "https://partner.steamgames.com/doc/api/ISteamNetworkingMessages",
+      "publisher": "Valve 官方文档"
+    },
+    {
+      "title": "steamnetworkingtypes.h",
+      "url": "https://raw.githubusercontent.com/ValveSoftware/GameNetworkingSockets/master/include/steam/steamnetworkingtypes.h",
+      "publisher": "Valve / GitHub"
+    },
+    {
+      "title": "GodotSteam PR #919 (merged 2026-10-08)",
+      "url": "https://codeberg.org/godotsteam/godotsteam/pulls/919",
+      "publisher": "GodotSteam / Codeberg"
+    },
+    {
+      "title": "EOSG epic-online-services-godot",
+      "url": "https://github.com/3ddelano/epic-online-services-godot",
+      "publisher": "3ddelano / GitHub"
+    },
+    {
+      "title": "Epic Online Services launches free voice and Easy Anti-Cheat",
+      "url": "https://www.epicgames.com/site/news/epic-online-services-launches-free-in-game-voice-and-easy-anti-cheat",
+      "publisher": "Epic Games / 2021"
+    }
+  ],
+  "uncertain": [
+    "key_data_points",
+    "godot4_godotsteam_implementation",
+    "known_limitations_pitfalls",
+    "disconnect_host_leave_fairness",
+    "permadeath_integrity",
+    "network_cn_stability",
+    "dev_weeks_estimate",
+    "steam_precedents"
+  ]
+}
