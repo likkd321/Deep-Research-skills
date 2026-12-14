@@ -17,14 +17,14 @@
   "需自行实测：可用 DownloadLeaderboardEntriesForUsers 批量查询的用户数上限（官方未在已读页面给出，[不确定]）"
  ],
  "godot4_godotsteam_implementation": "身份：GodotSteam 调 Steam.getAuthSessionTicket() / beginAuthSession() / endAuthSession()，对端 SteamID 来自 Steam 网络层而非 payload。状态哈希：用 GDScript 把状态序列化成按键排序的 JSON/PackedByteArray，再用 HashingContext(SHA-256)；commit-reveal 同理。签名：Godot 内置 Crypto 类可做 RSA/HMAC（Crypto.generate_rsa/sign），会话密钥交换需验证 SteamID。Steam 榜：Steam.findOrCreateLeaderboard(name, sort, display) + uploadLeaderboardScore(score, keep_best, details, handle) + downloadLeaderboardEntries/ForUsers，回调 leaderboard_find_result / leaderboard_score_uploaded（信号名以当前 GodotSteam 文档为准，[不确定]）。服务器侧：GodotSteam Server 可 logOnAnonymous 并调用 ISteamGameServerStats，但 Official GS 需 IP 白名单，玩家机无法冒充。存档：用 FileAccess.open_encrypted_with_pass 对存档加密并附 HMAC，仅防随手改，防不住提取密钥。",
- "known_limitations_pitfalls": "1) Steam 排行榜条目归属当前用户，无法‘替别人写条目’；击杀方可自己写，但击杀方可以恶意写‘任意角色ID已阵亡’污染（恶意登记他人死亡），因为客户端可写榜无签名校验；2) Trusted 榜需要服务器+publisher key，违背 $0 且无服务器的前提；3) 10000 榜上限与 10次/10分钟限速使‘每角色一个榜’在万级角色后失效；4) 单榜模式下一人只有一条，需把已击杀角色ID列表塞进 ≤64 个 int32（约 32 个 64 位ID）且每次覆盖更新，查询也需要知道对方是谁才能去查，无法‘全局扫描’；5) Official GS Stats 玩家机无法满足 IP 要求；若设为 Client 写入，则只能写自己的统计，击杀方不能写对方；6) Steam Cloud 冲突仅让玩家二选一，无防篡改，回滚是玩家合法操作；7) PCK 加密只能提高门槛，gdsdecomp 与密钥提取工具公开，不应作为防线；8) AI 高频写错：把 SteamID 当 payload 字段信任、未处理 auth 回调超时、未对榜写入做幂等与 10 次/10 分钟排队、把 publisher key 写进客户端导致被盗。官方文档页链接见 sources。",
+ "known_limitations_pitfalls": "1) Steam 排行榜条目归属当前用户，无法‘替别人写条目’；击杀方可自己写，但击杀方可以恶意写‘任意角色ID已阵亡’污染（恶意登记他人死亡），因为客户端可写榜无签名校验；2) Trusted 榜需要服务器+publisher key，违背 $0 且无服务器的前提；3) 10000 榜上限与 10次/10分钟限速使‘每角色一个榜’在万级角色后失效；4) 单榜模式下一人只有一条，需把已击杀角色ID列表塞进 ≤64 个 int32（约 32 个 64 位ID）且每次覆盖更新，查询也需要知道对方是谁才能去查，无法‘全局扫描’；5) Official GS Stats 玩家机无法满足 IP 要求；若设为 Client 写入，则只能写自己的统计，击杀方不能写对方；6) Steam Cloud 冲突仅让玩家二选一，无防篡改，回滚是玩家合法操作；7) PCK 加密只能提高门槛，gdsdecomp 与密钥提取工具公开，不应作为防线；8) AI 高频写错：把 SteamID 当 payload 字段信任、未处理 auth 回调超时、未对榜写入做幂等与 10 次/10 分钟排队、把 publisher key 写进客户端导致被盗。官方文档页链接见 sources。\n【补深】Steam Lobby 信箱：lobby 在所有成员离开后后端自动销毁，击杀方离线即消失；仅 Public/Invisible 可被搜到；每用户 1 普通 + 2 Invisible；默认距离过滤同区/邻近区，跨洲需 Far/Worldwide；RequestLobbyList 同时只能一个搜索、20 秒超时；metadata 值上限数值未核实。",
  "fit_dim_A_room_combat": "纯1v1：高，双方互签死亡回执最简单；多人区域房×局部1v1：中，需按场次ID记账；多人混战：低，死亡归属与第三方击杀难以通过回执证明，签名战报需要多方。",
  "fit_dim_B_join_rules": "开局锁房：高，参与者确定便于互签；JIP：中低，参与者变化使‘谁需要签’复杂。",
  "fit_dim_C_combat_mechanism": "回合制：高，天然适合每回合哈希互验与 commit-reveal；同步出招最需要 commit-reveal，轮流回合则轮到谁谁决策，信息泄露风险由对方内存读取决定；小棋盘战棋：中，状态更多哈希成本略高但仍低于实时游戏。",
  "fit_dim_D_budget_longtail": "严守$0：中——Steam Leaderboard/Stats/Cloud 可做‘墓碑缓存’，防呆为主；轻云¥35–100/月：高——小服务持有 Trusted 写入与 publisher key，是 Steam 榜的可信化版本；官方+私房+停服不变砖：中——Steam 后端依赖 Valve，只要 Steam 在线就可用，私房/离线需回退到对端回执+本地墓碑。",
  "force_quit_shadow_handling": "影子被击杀后的落账：房主（影子托管者）生成‘死亡回执’并用会话密钥签名，上传 Steam 榜（客户端可写，$0 方案）或轻云账本（服务器验证 Steam ticket+回执）。漏洞：房主可造假；强退者可在影子结算前回滚存档；缓解=客户端上线先查账本。若房主自己强退则影子无人托管，需预设‘超时判无效局’。",
  "disconnect_host_leave_fairness": "建议（推断）：单次断线 20–30 秒宽限；双方同时断线→无效局，不落账；房主离开→影子判‘超时弃权’，不记死；防恶意拔线=同账号短期内多次无效局/断线要累积惩罚，如降低可入场次数。Steam 榜 10次/10分钟限速要求落账请求排队与指数退避，不可阻塞战斗流程。",
- "permadeath_integrity": "三层：①本地存档带 HMAC 与‘死亡墓碑’（防手滑，防不了专业改档）；②对端签名死亡回执（击杀方保存并在下次联机时出示/上传）；③账本（Steam 榜/轻云）。身份：Steam Auth Session Ticket+BeginAuthSession 保证 SteamID 真实，账本主键=SteamID+角色ID。冲突仲裁：离线成长存档与云端/对端账本冲突时，PvP 准入以账本为准（‘已死’优先），单机成长以本地为准（单机不影响他人）。回档漏洞：玩家回滚 Steam Cloud/本地存档后进入 PvP，如账本无该角色死亡记录则放行——这是 $0 方案的核心缺口：只要没人（或对端）登记，死亡就等于没发生。恶意登记他人死亡：客户端写榜无签名，任何人可伪造；缓解=登记必须带双方签名回执，且回执含对方公钥；在 $0 下可由读方验证回执签名后再采信，伪造者无法产生被害者的有效签名，但被害者的签名在战斗过程中由其客户端产生，若被害者不配合（强退）则需影子托管者代签，信任房主。",
+ "permadeath_integrity": "三层：①本地存档带 HMAC 与‘死亡墓碑’（防手滑，防不了专业改档）；②对端签名死亡回执（击杀方保存并在下次联机时出示/上传）；③账本（Steam 榜/轻云）。身份：Steam Auth Session Ticket+BeginAuthSession 保证 SteamID 真实，账本主键=SteamID+角色ID。冲突仲裁：离线成长存档与云端/对端账本冲突时，PvP 准入以账本为准（‘已死’优先），单机成长以本地为准（单机不影响他人）。回档漏洞：玩家回滚 Steam Cloud/本地存档后进入 PvP，如账本无该角色死亡记录则放行——这是 $0 方案的核心缺口：只要没人（或对端）登记，死亡就等于没发生。恶意登记他人死亡：客户端写榜无签名，任何人可伪造；缓解=登记必须带双方签名回执，且回执含对方公钥；在 $0 下可由读方验证回执签名后再采信，伪造者无法产生被害者的有效签名，但被害者的签名在战斗过程中由其客户端产生，若被害者不配合（强退）则需影子托管者代签，信任房主。\n【补深1：$0 Steam Lobby“结算信箱”可行性（Valve ISteamMatchmaking 官方文档核实）】RequestLobbyList 只返回 Public 与 Invisible 且可加入的 lobby，Private/FriendsOnly 搜不到；一个用户只能同时在 1 个普通 lobby + 最多 2 个 Invisible lobby；官方 Matchmaking 文档明确“所有成员离开后 lobby 在后端自动销毁”，因此击杀方离线（退出 lobby）后信箱即消失——信箱只在击杀方保持在线并停在 lobby 内时存在，无法做“离线留言”；metadata 键最长 255 字符（k_nMaxLobbyKeyLength），值上限为 k_cubChatMetadataMax，所读页面未给数值，[不确定]（常见说法 8192 字节，未证实），总量上限未说明；RequestLobbyList 无明文默认/最大返回数，靠 AddRequestLobbyListResultCountFilter 限制，同一时刻只能有一个搜索，20 秒超时；距离过滤不调用时默认 Default(1)=同区域或邻近区域，Close=仅本区，Far=约半个地球，Worldwide=不过滤（官方不推荐，延迟可达数秒），所以中↔欧美需设 Far/Worldwide；StringFilter 可按 key 精确匹配（Equal），过滤器每次请求后清空。结论（推断）：信箱仅在“击杀方在线且挂着 Invisible lobby”时可用，受害者必须在此窗口内上线并搜到；击杀方一退出即丢失；多个受害者/多场战斗受 2 个 Invisible lobby 限制；因此只能当“尽力而为的快速通知通道”，不能当持久账本，持久化必须靠 Steam 榜单（击杀方写自己的条目）+ 受害者下次联机时的回执出示。\n【补深3】服务端校验 Steam 身份：AuthenticateUserTicket 必须 publisher Web API key（官方文档），客户端用 GetAuthTicketForWebApi(identity)，GodotSteam 函数名未核实，推测 getAuthTicketForWebApi [不确定]；无 publisher key 时无已证实替代（OpenID 未核实）。\n【补深5 恶意登记采信规则（推断）】①2–6 人：击杀方+≥1 名见证人签名即 dead；②1v1 受害者强退：击杀方单签只记 pending，同时上传房主/影子托管的哈希链+随机种子，受害者下次上线可确定性回放复验或在 72 小时内异议，超期自动 dead；③每击杀方 pending 上限与同受害者限流；④回执必须含对方 SteamID、角色ID、场次ID、回合数、状态哈希，防重放；⑤纯 $0 Steam 榜方案下由读方验签后采信。",
  "anti_cheat_light_and_upgrade_path": "轻量清单：属性合法性校验（等级-属性上限表）、成长曲线上限、每回合状态哈希、签名战报、commit-reveal、关键常量与数值放服务器配置（轻云）、存档 HMAC、不信任客户端上报的 SteamID。升级：①引入 Trusted 排行榜+轻云小服务代理 SetLeaderboardScore；②把战斗结算迁到服务器（C2）；③接入 EOS Anti-Cheat；④重要字段迁到 Steam Inventory 服务（需 Valve 服务端 Item 定义，需调研）。",
  "engineering_difficulty": "2.5/5（$0 轻量防呆）~3.5/5（含签名回执与账本）：核心是确定性序列化、哈希对账、断线竞态；零基础需 AI 全程辅助。",
  "ai_coding_confidence": "3/5：哈希/签名 API 简单，但 JSON 序列化顺序、浮点不一致、auth 回调竞态、榜写入限速队列是 AI 高频错误；需要日志对账脚本验证。",
@@ -32,7 +32,7 @@
  "dev_weeks_estimate": "轻量防呆（哈希互验+commit-reveal+存档 HMAC+属性上限）约 2–3 周；Steam 榜墓碑账本 +1–2 周；签名死亡回执+轻云账本 +2–3 周；假设已有房主 P2P 回合制基础。",
  "monthly_cost_maintenance": "$0 档：全靠 Steam 自带服务，月 $0，维护=检查榜单滥用、Steam 后台配置；轻云档：需要小服务保管 publisher key（¥35–70/月 VPS），维护=密钥保护、日志、备份。",
  "compliance_risks": "低到中：账本含 SteamID+角色，视为个人数据，GDPR/个保法需隐私声明；Steam 政策允许使用 Stats/Leaderboards；注意滥用榜单存非排名数据是否符合规范（官方文档未禁止，[不确定]）。大陆场景无额外备案，仅在自建服务器时需要。",
- "longtail_shutdown_resilience": "Steam 后端只要游戏在 Steam 上架就长期可用，停服风险最低；但无法自持，若 Valve 下架或改 API 则失效；对端签名回执可离线保存，P2P 回退时仍可使用；轻云账本需发布静态导出以便停服后离线模式使用。",
+ "longtail_shutdown_resilience": "Steam 后端只要游戏在 Steam 上架就长期可用，停服风险最低；但无法自持，若 Valve 下架或改 API 则失效；对端签名回执可离线保存，P2P 回退时仍可使用；轻云账本需发布静态导出以便停服后离线模式使用。\n【补深4】账本不可达降级（推断）：允许进入但标记“未登记”并仅好友房/无排名奖励，战果本地缓存待补报；停服先例：Islands of Insight、Book of Travels、Stormgate 转离线模式，Dwarfheim 因无源码无法离线（PC Gamer/Kotaku）。",
  "testing_acceptance_points": "1) 双开篡改：一端把内存里的 HP 改大，另一端在下一回合哈希对账中必须发现；2) 存档回滚：备份存档→被杀→恢复备份→再入场，必须被账本拦截；3) 伪造登记：用第二个 Steam 账号用工具直接调用上传接口伪造‘某角色已死’，验证签名校验是否拒绝；4) 速率：连续登记 20 条看队列与退避是否生效；5) 日志横幅显示‘回执验证通过/哈希一致’便于不读代码验收；红线：无辜误删档为零。",
  "sweet_spot": "高作弊容忍、回合制、小房、零预算的单人开发者：用 Steam 榜+对端回执做‘防手滑/防轻度回档’，并预留 Trusted 榜+轻云升级位。",
  "collapse_redlines": "万级以上活跃角色、需要严肃防改档/排名奖励、需要全局‘预检所有人是否已死’的场景；以及在没有任何在线对端/账本时的单机回档仍无法发现的场景。",
@@ -48,13 +48,17 @@
   "GodotSteam 文档（godotsteam.com），具体信号/方法名需以当前版本为准",
   "Godot 文档 Compiling with PCK encryption key（docs.godotengine.org/en/latest/engine_details/development/compiling/compiling_with_script_encryption_key.html）",
   "gdsdecomp（github.com/GDRETools/gdsdecomp 或 bruvzg/gdsdecomp）与 KeyDot（github.com/Titoot/KeyDot）、gdke（github.com/char-ptr/gdke）",
-  "CTFtime Godot reverse writeup（ctftime.org/writeup/39048）"
+  "CTFtime Godot reverse writeup（ctftime.org/writeup/39048）",
+  "Steamworks ISteamMatchmaking 文档（partner.steamgames.com/doc/api/ISteamMatchmaking）",
+  "Steamworks Matchmaking 功能文档（partner.steamgames.com/doc/features/multiplayer/matchmaking）",
+  "Steamworks ISteamUserAuth Web API（partner.steamgames.com/doc/webapi/ISteamUserAuth）"
  ],
  "uncertain": [
   "key_data_points（DownloadLeaderboardEntriesForUsers 上限）",
   "godot4_godotsteam_implementation（信号名）",
   "steam_precedents",
   "compliance_risks",
-  "network_cn_stability"
+  "network_cn_stability",
+  "permadeath_integrity（lobby metadata 值上限、GodotSteam 函数名、规则为推断）"
  ]
 }
